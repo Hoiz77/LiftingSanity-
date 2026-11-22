@@ -600,7 +600,7 @@ function pickPhoto(exId) {
 
 const KEY = 'liftingsanity:data:v1';
 // shown at the bottom of Settings; goes up with the offline cache in sw.js (a test checks they match)
-const APP_VERSION = 55;
+const APP_VERSION = 56;
 let state;
 let storageOK = true;
 // set when saved data couldn't be read or set aside: the app then never writes over it
@@ -616,7 +616,7 @@ function defaults() {
     v: 1,
     settings: {
       unit: 'kg', effort: 'rir', rest: 120, autoRest: true, autoNext: true, view: 'focus',
-      sound: true, wake: true, theme: 'auto', bar: 20, step: 2.5, installHint: true, keypad: 'auto', uniStyle: 'rows', padRir: true, tplAsk: true
+      sound: true, wake: true, theme: 'auto', bar: 20, step: 2.5, installHint: true, keypad: 'auto', uniStyle: 'rows', padRir: true, tplKeep: 'ask'
     },
     custom: [], exPrefs: {}, templates: [], splits: [], activeSplit: null, body: null,
     workouts: [], active: null, rest: null,
@@ -636,6 +636,8 @@ function migrate(s) {
   }
   s.settings = Object.assign(d.settings, typeof s.settings === 'object' ? s.settings : {});
   if (!['l', 'xl'].includes(s.settings.text)) delete s.settings.text;
+  // the old question during a workout (v46–v55) is now one question at the end
+  delete s.settings.tplAsk;
   s.settings.colors = cleanPal(s.settings.colors);
   s.settings.colorsY2k = cleanPal(s.settings.colorsY2k);
   if (s.settings.figure !== 'male' && s.settings.figure !== 'female') delete s.settings.figure;
@@ -2479,12 +2481,12 @@ function closeAllSheets() { while (sheets.length) closeSheet(); }
 function sheetHead(title, right = '', left = `<button class="btn ghost sm" data-a="sheetClose">${T('Close')}</button>`) {
   return `<header class="sheet-h">${left}<h2>${title}</h2><div class="sheet-h-r">${right}</div></header>`;
 }
-function confirmSheet({ title, text = '', ok = T('OK'), danger = false, cancel = T('Cancel'), onOk, extra = '' }) {
+function confirmSheet({ title, text = '', ok = T('OK'), danger = false, cancel = T('Cancel'), onOk, extra = '', actions = {} }) {
   return openSheet({
     cls: 'small',
     render: () => `<div class="sheet-body pad confirm"><h2>${esc(title)}</h2>${text ? `<p>${text}</p>` : ''}${extra}
       <div class="row-btns"><button class="btn" data-a="sheetClose">${esc(cancel)}</button><button class="btn ${danger ? 'danger' : 'primary'}" data-a="ok">${esc(ok)}</button></div></div>`,
-    actions: { ok: (t, def) => { if (onOk && onOk(def) === false) return; closeSheet(def); } }
+    actions: { ...actions, ok: (t, def) => { if (onOk && onOk(def) === false) return; closeSheet(def); } }
   });
 }
 function menuSheet(title, items) {
@@ -2660,6 +2662,7 @@ VIEWS.train = function () {
     const w = state.active;
     h += `<button class="card resume" data-a="resume"><span class="live-dot"></span><span><b>${esc(w.mode === 'edit' ? T('Editing {name}', { name: w.name }) : T('{name} in progress', { name: w.name }))}</b><small>${w.mode === 'edit' ? T('{n} sets done', { n: woTally(w).done }) : T('{n} sets done · started {time}', { n: woTally(w).done, time: fmtTime(w.start) })}</small></span><span class="btn primary sm">${T('Resume')}</span></button>`;
   }
+  h += repeatLastCard();
   h += split ? splitCard(split) : `<section class="card pad"><h2>${T('No split picked')}</h2><p class="muted">${T('Pick a ready-made split below, or build templates of your own.')}</p></section>`;
   h += `<div class="quick"><button class="btn wide" data-a="startEmpty">${icon('plus')}${T('Start an empty workout')}</button><button class="btn wide" data-a="newTpl">${icon('edit')}${T('New template')}</button></div>`;
   h += templatesSection(split);
@@ -3121,17 +3124,51 @@ function startFromTemplate(tplId, splitId, day) {
   const t = tplById(tplId);
   if (!t) return;
   const w = { id: uid(), name: t.name, start: Date.now(), end: null, tplId: t.id, splitId: splitId || null, day: day ?? null, note: '', ex: t.ex.map(wexFromTemplate), cur: 0 };
+  w.plan0 = planOf(w, true);
   beginWorkout(w);
+}
+// your most recent workout (not a sample one)
+const lastOwn = () => mine(state.workouts).slice(-1)[0] || null;
+function repeatLastCard() {
+  const w = lastOwn();
+  if (!w || state.active) return '';
+  return `<button class="card repeat-last" data-a="repeatLast">${icon('repeat')}<span><b>${T('Repeat your last workout')}</b><small>${TN(w.ex.length, '{name} · {when} · {n} exercise', '{name} · {when} · {n} exercises', { name: esc(w.name), when: esc(relDay(w.start)) })}</small></span>${icon('right', 'chev')}</button>`;
 }
 function startEmpty() {
   const h = new Date().getHours();
   const name = h < 11 ? T('Morning workout') : h < 17 ? T('Afternoon workout') : T('Evening workout');
   beginWorkout({ id: uid(), name, start: Date.now(), end: null, tplId: null, splitId: null, day: null, note: '', ex: [], cur: 0 });
 }
-function repeatWorkout(src) {
-  const w = { id: uid(), name: src.name, start: Date.now(), end: null, tplId: src.tplId, splitId: null, day: null, note: '', cur: 0,
-    ex: src.ex.map(x => ({ id: uid(), exId: x.exId, rest: x.rest, uni: x.uni, ss: x.ss, note: x.note || '', sets: x.sets.map(s => ({ id: uid(), t: s.t, side: s.side, pair: s.pair, tr: s.tr || '', trir: s.trir ?? null, done: false })) })) };
-  beginWorkout(w);
+// a workout again, exactly as it was: the same exercises in the same order, the same sets, with the weights, reps,
+// times and effort filled in (done: every set checked, for logging it again as it is)
+function copyOfWorkout(src, done) {
+  const w = { id: uid(), name: src.name, start: Date.now(), end: null, tplId: src.tplId && tplById(src.tplId) ? src.tplId : null, splitId: null, day: null, note: '', cur: 0,
+    ex: src.ex.map(x => ({ id: uid(), exId: x.exId, rest: x.rest, uni: x.uni, ss: x.ss, note: x.note || '', sets: x.sets.map(s => {
+      const c = { id: uid(), t: s.t, tr: s.tr || '', trir: s.trir ?? null, done: !!done };
+      for (const f of ['side', 'pair', 'w', 'r', 'sec', 'dist', 'rir', 'tw']) if (s[f] != null) c[f] = s[f];
+      return c;
+    }) })) };
+  if (w.tplId) w.plan0 = planOf(w, false);
+  return w;
+}
+function repeatWorkout(src) { if (src) beginWorkout(copyOfWorkout(src)); }
+// the same workout logged again as done, now, for as long as it took then
+function logAgain(src) {
+  if (!src) return;
+  if (state.active) { toast(T('Finish your open workout first.')); return; }
+  const w = copyOfWorkout(src, true);
+  w.start = Date.now() - Math.max(60e3, (src.end || src.start + 3600e3) - src.start);
+  delete w.plan0;
+  state.active = w;
+  finishWorkout();
+}
+// Repeat: start it with everything filled in, or log it again as it is
+function repeatSheet(src) {
+  if (!src) return;
+  menuSheet(T('Repeat {name}', { name: src.name }), [
+    [T('Start it, same weights and reps'), 'play', () => repeatWorkout(src), { sub: T('Every exercise and set as you did it, filled in and ready to check off.') }],
+    [T('Log it again as done'), 'check', () => logAgain(src), { sub: T('Saves an exact copy as today’s workout, every set checked.') }]
+  ]);
 }
 function editWorkout(id) {
   const src = state.workouts.find(w => w.id === id);
@@ -3162,8 +3199,8 @@ function cleanForSave(w) {
   // a left + right pair is one set: kept once both sides are checked (the finish prompt says so)
   for (const x of w.ex) x.sets = x.sets.filter(s => { const m = s.done && partnerOf(x, s); return s.done && (!m || m.done); });
   w.ex = w.ex.filter(x => x.sets.length);
-  delete w.cur; delete w.mode; delete w.editOf;
-  for (const x of w.ex) for (const s of x.sets) { delete s.prs; delete s.lr; }
+  delete w.cur; delete w.mode; delete w.editOf; delete w.plan0;
+  for (const x of w.ex) { delete x.swapOf; for (const s of x.sets) { delete s.prs; delete s.lr; } }
   return w;
 }
 function finishPrompt() {
@@ -3182,17 +3219,26 @@ function finishPrompt() {
     });
     return;
   }
+  // what was changed since it started, to keep in its template (Settings → Changes you make in a workout)
+  const mode = keepMode(), ch = mode !== 'never' ? tplChanges(w) : null;
   confirmSheet({
     title: editing ? T('Save changes?') : T('Finish {name}?', { name: w.name }),
     text: `${TN(total, '{done} of {n} set checked.', '{done} of {n} sets checked.', { done })}${done < total ? ' ' + T('Unchecked sets are left out.') : ''}${half ? ' ' + TN(half, 'One set has only one side checked: check the other side to keep it.', '{n} sets have only one side checked: check the other side to keep them.') : ''}`,
+    extra: ch ? changesHTML(ch, mode) : '',
+    actions: { keepTog: b => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); } },
     ok: editing ? T('Save') : T('Finish workout'), cancel: T('Keep going'),
-    onOk: () => { setTimeout(finishWorkout, 30); }
+    onOk: def => {
+      const box = $('[data-f="keepTpl"]', def.el), keep = !!ch && (mode === 'always' || !!(box && box.classList.contains('on')));
+      setTimeout(() => finishWorkout(keep), 30);
+    }
   });
 }
-function finishWorkout() {
+function finishWorkout(keep) {
   const w = A();
   if (!w) return;
   const editing = w.mode === 'edit', editOf = w.editOf;
+  // the changes for the template are worked out before unchecked sets and skipped exercises are left out
+  const ch = keep ? tplChanges(w) : null;
   if (!editing) w.end = Date.now();
   cleanForSave(w);
   if (editing && editOf) state.workouts = state.workouts.filter(o => o.id !== editOf);
@@ -3213,7 +3259,10 @@ function finishWorkout() {
   render();
   renderWorkout();
   renderRest();
+  // kept: the end screen doesn't offer to update the template again
+  if (ch) ui.keptTpl = w.id;
   if (canMove() && !calm()) setTimeout(() => finishScreen(w.id, editing ? 'edit' : 'new'), 280); else finishScreen(w.id, editing ? 'edit' : 'new');
+  if (ch) keepTplChanges(ch);
   keepCopy();
 }
 function discardActive() {
@@ -4051,7 +4100,7 @@ function finishScreen(id, mode = 'new') {
           <label class="field wnote"><span>${icon('note')} ${T('How did it go?')}</span><textarea data-f="wnote" rows="2" placeholder="${T('Energy, sleep, anything to remember')}">${esc(w.note || '')}</textarea></label>
           <div class="chips wrap note-chips wnote-chips">${WNOTE_CHIPS.map(([en, c]) => `<button class="chip ${noteHas(w.note, en, c) ? 'on' : ''}" data-a="wnoteChip" data-v="${esc(c)}" aria-pressed="${noteHas(w.note, en, c)}">${esc(c)}</button>`).join('')}</div>
           <div class="row-btns left">
-            ${w.tplId && tplById(w.tplId) ? `<button class="btn" data-a="updTpl">${T('Update “{name}” to match', { name: esc(tplById(w.tplId).name) })}</button>` : ''}
+            ${w.tplId && tplById(w.tplId) && ui.keptTpl !== w.id ? `<button class="btn" data-a="updTpl">${T('Update “{name}” to match', { name: esc(tplById(w.tplId).name) })}</button>` : ''}
             <button class="btn" data-a="saveTpl">${T('Save as new template')}</button>
           </div>
         </section>`}
@@ -4153,60 +4202,96 @@ function tplExOf(x, old) {
 function tplExFromWorkout(w, oldTpl) {
   return w.ex.map(x => tplExOf(x, oldTpl ? oldTpl.ex.find(o => o.exId === x.exId) : null));
 }
-/* ----- a workout that came from a template: adding, removing, replacing or moving an exercise can change the template
-   too, there and then (it asks; Settings turns the question off) ----- */
-// the template to ask about: not when editing a past workout, and not with the question turned off
-const askTpl = w => w && w.mode !== 'edit' && w.tplId && state.settings.tplAsk !== false ? tplById(w.tplId) || null : null;
-// which entry of the template an exercise of the workout stands for: the same exercise, counted in order
-function tplIndexOf(t, w, x) {
-  const nth = w.ex.filter(o => o.exId === x.exId).indexOf(x);
-  let k = -1;
-  for (let i = 0; i < t.ex.length; i++) if (t.ex[i].exId === x.exId && ++k === nth) return i;
-  return -1;
+/* ----- a workout that came from a template keeps what you change in it: exercises swapped, added, taken out or moved,
+   sets added or taken out. When you finish, it lists the changes and keeps them in the template (Settings: ask, always,
+   or never). What it compares against is the workout as it started, so a set you didn't do or an exercise you skipped
+   today isn't a change: only what you changed is. ----- */
+// an exercise's shape in a workout: what the template would hold for it (not the weights and reps done today)
+const exSig = x => JSON.stringify([x.exId, !!x.uni, x.ss || null, x.rest || null, x.sets.map(s => [s.t, s.side || '', s.tr || '', s.trir ?? null, s.tw ?? null])]);
+// the shape of a workout as it starts, to compare with when it's finished
+function planOf(w, fromTpl) {
+  return { tpl: w.tplId, ex: w.ex.map((x, i) => ({ id: x.id, exId: x.exId, sig: exSig(x), n: liftSets(x.sets).length, ti: fromTpl ? i : null })) };
 }
-// the template changed: say so, with a way back
-function tplChanged(t, before, msg) {
-  save(); render();
-  toast(msg || T('“{name}” changed.', { name: t.name }), { label: T('Undo'), fn: () => { if (state.templates.includes(t)) { t.ex = before; save(); render(); } } });
-}
-// the template's exercises in the workout's order (ones the workout doesn't have stay where they are)
-function tplOrderLike(t, w) {
-  const used = new Set(), pos = t.ex.map(e => { const i = w.ex.findIndex((x, n) => x.exId === e.exId && !used.has(n)); if (i >= 0) used.add(i); return i; });
-  const slots = pos.map((p, i) => p >= 0 ? i : -1).filter(i => i >= 0);
-  const sorted = slots.slice().sort((a, b) => pos[a] - pos[b]).map(i => t.ex[i]);
-  const out = t.ex.slice();
-  slots.forEach((slot, k) => { out[slot] = sorted[k]; });
-  return out;
-}
-function askTplAdd(w, added) {
-  const t = askTpl(w), last = added[added.length - 1];
-  const move = () => { if (A() === w && w.ex.length > 1 && w.ex.includes(last)) toast(T('Added at the end.'), { label: T('Move'), fn: () => { if (A() === w && w.ex.includes(last)) orderSheet(last.id); } }); };
-  if (!t) { move(); return; }
-  let done = false;
-  const d = confirmSheet({
-    title: T('Add to “{name}” too?', { name: t.name }),
-    text: TN(added.length, '{list} is in today’s workout. Add it to the template as well, so it’s there next time?', '{list} are in today’s workout. Add them to the template as well, so they’re there next time?', { list: esc(added.map(x => getEx(x.exId).name).join(T(', '))) }),
-    ok: T('Add to template'), cancel: T('Just today'),
-    onOk: () => { const before = t.ex.slice(); t.ex.push(...added.filter(x => w.ex.includes(x)).map(x => tplExOf(x, null))); done = true; tplChanged(t, before, T('Added to “{name}” too.', { name: t.name })); }
-  });
-  d.onClose = () => { if (!done) move(); };
-}
-function askTplReplace(w, t, ti, y, oldName) {
-  if (!t || ti < 0 || !t.ex[ti]) return;
-  const e = t.ex[ti], name = getEx(y.exId).name;
-  confirmSheet({
-    title: T('Use it in “{name}” from now on?', { name: t.name }),
-    text: T('{new} replaced {old} today. Swap it in the template as well?', { new: esc(name), old: esc(oldName) }),
-    ok: T('Change template'), cancel: T('Just today'),
-    onOk: () => {
-      const before = t.ex.slice();
-      // the same kind of exercise keeps the template's sets and targets (not its weights); another kind takes today's
-      t.ex[ti] = getEx(e.exId).k === getEx(y.exId).k
-        ? { exId: y.exId, rest: e.rest, uni: y.uni, ss: e.ss, note: '', sets: e.sets.map(o => ({ t: o.t, tr: o.tr || '', trir: o.trir ?? null, ...(o.side ? { side: o.side } : {}) })) }
-        : { ...tplExOf(y, null), ss: e.ss };
-      tplChanged(t, before);
+const keepMode = () => ['ask', 'always', 'never'].includes(state.settings.tplKeep) ? state.settings.tplKeep : 'ask';
+// what changed in a workout from a template since it started, in words, and the template as it would be with the
+// changes kept; null when nothing changed (or it isn't from a template, or it's an edit of a past workout)
+function tplChanges(w) {
+  if (!w || w.mode === 'edit' || !w.tplId) return null;
+  const t = tplById(w.tplId);
+  if (!t) return null;
+  const name = x => getEx(x.exId).name;
+  // as it started; a workout begun before this was kept is compared with the template itself
+  const base = w.plan0 && w.plan0.tpl === w.tplId ? w.plan0.ex
+    : t.ex.map((e, i) => { const x = wexFromTemplate(e); return { id: null, exId: e.exId, sig: exSig(x), n: liftSets(x.sets).length, ti: i }; });
+  const used = new Set(), match = new Map();
+  for (const x of w.ex) {
+    const b = base.find(b => b.id === x.id) || (!w.plan0 && base.find(b => !used.has(b) && b.exId === x.exId));
+    if (b && !used.has(b)) { used.add(b); match.set(x, b); }
+  }
+  // the template entry an exercise of the workout started from (checked: the template may have changed since)
+  const tplEntry = b => {
+    if (!b) return null;
+    if (b.ti != null && t.ex[b.ti] && t.ex[b.ti].exId === b.exId) return t.ex[b.ti];
+    const nth = base.filter(o => o.exId === b.exId).indexOf(b);
+    return t.ex.filter(e => e.exId === b.exId)[nth] || null;
+  };
+  const items = [], next = [];
+  // replaced after some sets were done: the sets done stay under the old exercise, the new one carries on after it
+  const swapped = new Map(w.ex.filter(y => y.swapOf && w.ex.some(x => x.id === y.swapOf)).map(y => [y.swapOf, y]));
+  const entryFrom = (x, old, pre = 0) => {
+    const same = old && old.exId === x.exId, fresh = same ? wexFromTemplate(old) : null;
+    // a set (a left and right pair when one side at a time) repeated for the sets done under the exercise it replaced
+    const unit = (x.uni ? x.sets.slice(0, 2) : x.sets.slice(0, 1)).map(s => ({ ...s, tw: null }));
+    const sets = [...Array.from({ length: pre }, () => unit).flat(), ...x.sets];
+    return {
+      exId: x.exId, rest: fresh && fresh.rest === x.rest ? old.rest : x.rest, uni: fresh && fresh.uni === x.uni ? old.uni : x.uni, ss: x.ss || null,
+      note: same ? old.note || '' : '', ...(same && old.free ? { free: old.free } : {}),
+      sets: sets.map(s => ({ t: s.t, tr: s.tr || '', trir: s.trir ?? null, ...(s.side ? { side: s.side } : {}), ...(s.tw != null ? { tw: s.tw } : {}) }))
+    };
+  };
+  for (const x of w.ex) {
+    if (swapped.has(x.id)) continue;
+    const b = match.get(x), old = tplEntry(b);
+    const src = x.swapOf ? w.ex.find(o => o.id === x.swapOf) : null;
+    if (src) {
+      const sb = match.get(src), sold = tplEntry(sb);
+      items.push(T('{old} → {new}', { old: name(src), new: name(x) }));
+      next.push({ ...entryFrom(x, null, liftSets(src.sets).length), ss: src.ss || null, rest: sold ? sold.rest : x.rest });
+      continue;
     }
-  });
+    if (!b) { items.push(T('Added {name}', { name: name(x) })); next.push(entryFrom(x, null)); continue; }
+    if (b.exId !== x.exId) { items.push(T('{old} → {new}', { old: getEx(b.exId).name, new: name(x) })); next.push({ ...entryFrom(x, null), rest: old ? old.rest : x.rest }); continue; }
+    if (b.sig === exSig(x)) { next.push(old || entryFrom(x, null)); continue; }
+    const n = liftSets(x.sets).length;
+    items.push(n !== b.n ? TN(n, '{name}: {was} → {n} set', '{name}: {was} → {n} sets', { name: name(x), was: b.n }) : T('{name}: sets changed', { name: name(x) }));
+    next.push(entryFrom(x, old));
+  }
+  for (const b of base) if (!used.has(b)) items.push(T('Took out {name}', { name: getEx(b.exId).name }));
+  // the exercises that were there from the start, in a different order
+  const kept = w.ex.filter(x => match.has(x) && !swapped.has(x.id)).map(x => base.indexOf(match.get(x)));
+  if (kept.some((v, i) => i && v < kept[i - 1])) items.push(T('New order'));
+  if (!items.length) return null;
+  tidySupersets(next);
+  return { t, items, next };
+}
+// keep the changes in the template, with a way back
+function keepTplChanges(ch) {
+  if (!ch || !state.templates.includes(ch.t)) return;
+  const before = ch.t.ex;
+  ch.t.ex = ch.next;
+  save(); render();
+  toast(T('“{name}” now has today’s changes.', { name: ch.t.name }), { label: T('Undo'), fn: () => { if (state.templates.includes(ch.t)) { ch.t.ex = before; save(); render(); } } });
+}
+// the list of changes on the finish question, with the switch to keep them
+function changesHTML(ch, mode) {
+  return `<div class="keep-tpl"><p class="eyebrow">${icon('edit')}${T('You changed')}</p><ul>${ch.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+    ${mode === 'always' ? `<p class="muted small">${T('They go into “{name}”, so they’re there next time.', { name: esc(ch.t.name) })}</p>`
+      : `<div class="keep-row"><span id="keepLbl"><b>${T('Keep them in “{name}”', { name: esc(ch.t.name) })}</b><small>${T('So they’re there next time.')}</small></span><button class="switch on" role="switch" aria-checked="true" aria-labelledby="keepLbl" data-a="keepTog" data-f="keepTpl"><span></span></button></div>`}</div>`;
+}
+// a note when exercises are added: they go at the end, and can be moved from here
+function addedNote(w, added) {
+  const last = added[added.length - 1];
+  if (A() === w && w.ex.length > 1 && w.ex.includes(last)) toast(T('Added at the end.'), { label: T('Move'), fn: () => { if (A() === w && w.ex.includes(last)) orderSheet(last.id); } });
 }
 function templateFromWorkout(w) {
   inputSheet({
@@ -4970,12 +5055,11 @@ function exMenu(i) {
     [T('History and records'), 'chart', () => exerciseSheet(x.exId)],
     [T('Replace exercise'), 'swap', () => pickExercises({ single: true, title: T('Replace with'), onPick: ([id]) => {
       let y = x;
-      const tpl = askTpl(w), ti = tpl && id !== x.exId ? tplIndexOf(tpl, w, x) : -1, oldName = ex.name;
       // sets already done stay logged under the exercise they were done on; the new one takes the sets still to do
       if (x.sets.some(s => s.done)) {
         const todo = x.sets.filter(s => !s.done && !(partnerOf(x, s) || {}).done);
         x.sets = x.sets.filter(s => !todo.includes(s));
-        y = { ...clone(x), id: uid(), sets: todo.length ? todo : [{ id: uid(), t: 'N', done: false }], note: '', ss: null };
+        y = { ...clone(x), id: uid(), sets: todo.length ? todo : [{ id: uid(), t: 'N', done: false }], note: '', ss: null, swapOf: x.id };
         w.ex.splice(i + 1, 0, y);
         w.cur = i + 1;
         toast(T('The sets you did stay under {name}.', { name: getEx(x.exId).name }));
@@ -4984,7 +5068,6 @@ function exMenu(i) {
       setUni(y, hasReps(d.k) && !!((state.exPrefs[id] || {}).uni ?? d.uni));
       for (const s of y.sets) if (!s.done) { delete s.w; delete s.r; delete s.sec; delete s.dist; delete s.tw; }
       save(); renderWorkout(true);
-      askTplReplace(w, tpl, ti, y, oldName);
     } })],
     [T('Note for today'), 'note', () => exNote(i), { sub: x.note || T('How it felt, pain, tempo…') }],
     [T('Machine setup'), 'pin', () => exSetup(i), { sub: setupOf(x.exId) || T('Seat, pads, handles…; shown every time you do this exercise') }],
@@ -5002,24 +5085,12 @@ function exMenu(i) {
     BAR_EQUIP.has(ex.eq) ? [T('Plate calculator'), 'plate', () => plateSheet(x.sets.find(s => !s.done && s.t !== 'W')?.w ?? x.sets[x.sets.length - 1]?.w)] : null,
     w.ex.length > 1 ? [T('Move it in the order'), 'order', () => orderSheet(x.id), { sub: T('Drag it, or tap where it should go') }] : null,
     [T('Remove exercise'), 'trash', () => {
-      // the template's entry for it is found before it goes (a template is never left empty)
-      const tpl = askTpl(w), ti = tpl && tpl.ex.length > 1 ? tplIndexOf(tpl, w, x) : -1;
       const removed = w.ex.splice(i, 1)[0];
       if (w.cur >= w.ex.length) w.cur = Math.max(0, w.ex.length - 1);
       save(); renderWorkout();
-      let before = null;
-      const said = () => toast(before ? T('Removed {name}, today and from “{tpl}”.', { name: ex.name, tpl: tpl.name }) : T('Removed {name}.', { name: ex.name }), { label: T('Undo'), fn: () => {
+      toast(T('Removed {name}.', { name: ex.name }), { label: T('Undo'), fn: () => {
         if (A() === w) { w.ex.splice(Math.min(i, w.ex.length), 0, removed); w.cur = w.ex.indexOf(removed); save(); renderWorkout(); }
-        if (before && state.templates.includes(tpl)) { tpl.ex = before; save(); render(); }
       } });
-      if (ti < 0) { said(); return; }
-      const d = confirmSheet({
-        title: T('Remove from “{name}” too?', { name: tpl.name }),
-        text: T('{ex} is out of today’s workout. Take it out of the template as well, so it’s gone next time?', { ex: esc(ex.name) }),
-        ok: T('Remove from template'), cancel: T('Just today'),
-        onOk: () => { before = tpl.ex.slice(); tpl.ex.splice(ti, 1); tidySupersets(tpl.ex); save(); render(); }
-      });
-      d.onClose = said;
     }, { danger: true }]
   ]);
 }
@@ -5124,7 +5195,7 @@ function addExercisesToWorkout() {
       w.ex.push(...added);
       w.cur = first;
       save(); renderWorkout(true);
-      if (added.length) askTplAdd(w, added);
+      if (added.length) addedNote(w, added);
     }
   });
 }
@@ -5180,16 +5251,7 @@ function orderSheet(pickId) {
         if (moved) moved.scrollIntoView({ block: 'nearest' });
       }
     },
-    onClose: () => {
-      if (A() !== w) return;
-      renderWorkout();
-      const t = askTpl(w);
-      if (w.ex.map(x => x.id).join() === was || !t) return;
-      // today's order is kept for today; the template can take it too
-      const next = tplOrderLike(t, w);
-      if (next.every((e, i) => e === t.ex[i])) return;
-      toast(T('New order for today.'), { label: T('Keep it in the template'), fn: () => { if (!state.templates.includes(t)) return; const before = t.ex.slice(); t.ex = tplOrderLike(t, w); tidySupersets(t.ex); tplChanged(t, before); } });
-    }
+    onClose: () => { if (A() === w) renderWorkout(); }
   });
   orderDrag(def, w, st);
   if (st.pick) requestAnimationFrame(() => { const r = $(`.ord-row[data-id="${st.pick}"]`, def.el); if (r) r.scrollIntoView({ block: 'center' }); });
@@ -5915,7 +5977,7 @@ function workoutSheet(id) {
     actions: {
       edit: () => editWorkout(id),
       cards: () => finishScreen(id, 'past'),
-      repeat: () => repeatWorkout(state.workouts.find(o => o.id === id)),
+      repeat: () => repeatSheet(state.workouts.find(o => o.id === id)),
       saveTpl: () => templateFromWorkout(state.workouts.find(o => o.id === id)),
       del: (b, def) => confirmSheet({ title: T('Delete this workout?'), text: T('It’s removed from your history, charts and records.'), ok: T('Delete workout'), danger: true,
         onOk: () => {
@@ -6593,7 +6655,7 @@ VIEWS.settings = function () {
     ${row(T('Move to the next exercise when one is done'), T('Slides to it one at a time, or scrolls down to it in the list.'), toggle(s.autoNext, 'tgl', 'data-k="autoNext"'))}
     ${row(T('Sound when rest is over'), `<button class="link" data-a="testSound">${T('Play it')}</button>`, toggle(s.sound, 'tgl', 'data-k="sound"'))}
     ${row(T('Keep the screen awake'), T('While a workout is open.'), toggle(s.wake, 'tgl', 'data-k="wake"'))}
-    ${row(T('Ask to change the template'), T('When you add, remove or replace an exercise in a workout that came from a template: just today, or in the template too.'), toggle(s.tplAsk !== false, 'tgl', 'data-k="tplAsk"'))}
+    ${row(T('Changes you make in a workout'), T('In a workout from a template: exercises swapped, added, taken out or moved, and sets added or taken out. Keep them in the template when you finish (it asks, or always), or only for that day.'), seg('setTplKeep', keepMode(), [['ask', T('Ask at the end')], ['always', T('Always keep')], ['never', T('Just that day')]]))}
   </div>
   <h2 class="section-h" id="set-look">${T('Look')}</h2><div class="card list-card">
     ${row(T('Language'), T('العربية: the app reads right to left. How-to steps stay in English; exercise names, units and gym terms can be switched to Arabic too.'), seg('setLang', LANG, [['en', 'English'], ['ar', 'العربية']]))}
@@ -6626,6 +6688,10 @@ VIEWS.settings = function () {
 // kept on the device, not in your data, so a restored backup doesn't bring old notes back
 const NEWS_KEY = 'liftingsanity:seen-version';
 const CHANGELOG = [
+  { v: 56, items: [
+    ['edit', 'Your changes stay', 'Swap an exercise, add or take one out, move it, add or take away a set: when you finish, it lists what you changed and keeps it in the template, so next time starts the way you left it. Nothing stops you to ask during the workout any more. Settings → During a workout: ask at the end, always keep, or just that day.'],
+    ['repeat', 'Repeat your last workout', 'On Train: start your last workout again with the same exercises, sets, weights and reps filled in, or log it again as done in one tap. Do it again in History offers the same.'],
+  ] },
   { v: 55, items: [
     ['trophy', 'Records that count', 'More weight on a weighted pull-up or dip is a Heaviest record now, even with fewer reps. Moving an older workout past your newest one works every record out again, so no workout keeps a record it no longer beats.'],
     ['check', 'Small things, put right', 'One of something reads “1 set”, “1 exercise”, “1 rep”. Lift ranks no longer drop a step on your 36th birthday. A comma for thousands (1,000.5) reads the way you meant it. A look changed in another open tab shows in this one too.'],
@@ -6978,6 +7044,7 @@ const ACT = {
   copies: () => copiesSheet(),
   dismissInstall: () => { state.settings.installHint = false; save(); render(); },
   startEmpty: () => startEmpty(),
+  repeatLast: () => repeatSheet(lastOwn()),
   startDay: b => startFromTemplate(splitById(b.dataset.split).days[+b.dataset.day], b.dataset.split, +b.dataset.day),
   dayPreview: b => tplPreviewSheet(splitById(b.dataset.split).days[+b.dataset.day], b.dataset.split, +b.dataset.day),
   tplPreview: b => tplPreviewSheet(b.dataset.id),
@@ -7213,6 +7280,7 @@ const ACT = {
   },
   setEffort: b => { state.settings.effort = b.dataset.v; save(); render(); },
   setView: b => { state.settings.view = b.dataset.v; save(); render(); },
+  setTplKeep: b => { state.settings.tplKeep = b.dataset.v; save(); render(); },
   setKeypad: b => { state.settings.keypad = b.dataset.v; save(); render(); },
   setUniStyle: b => { state.settings.uniStyle = b.dataset.v; for (const p of Object.values(state.exPrefs)) delete p.uniStyle; save(); render(); },
   setTheme: b => { state.settings.theme = b.dataset.v; applyTheme(); save(); render(); },

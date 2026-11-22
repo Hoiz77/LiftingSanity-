@@ -1,9 +1,9 @@
 // the order of a workout's exercises (drag a handle, press and hold a row, or tap one and tap where it goes; from the
-// strip, the list, the menus and a long press on the strip), and a workout from a template asking whether an exercise
-// you add, remove, replace or move should change the template too
+// strip, the list, the menus and a long press on the strip); adding, removing and replacing an exercise during a
+// workout asks nothing on the way (the template question is one question at the end: keep.test.js)
 const { open, report } = require('./lib');
 (async () => {
-  const r = report('Order and template: move exercises around, and keep the template in step');
+  const r = report('Order: move exercises around; add, remove and replace without being stopped');
   const t = await open({ width: 393, height: 852, settings: { keypad: 'app', installHint: false } }), p = t.p;
   const order = () => t.ev('A().ex.map(x => x.exId)');
   const tpl = () => t.ev('tplById(A().tplId).ex.map(x => x.exId)');
@@ -52,15 +52,9 @@ const { open, report } = require('./lib');
   const o3 = await order();
   r.ok(/Now tap where .+ should go/.test(pk.hint) && pk.pressed === 'true' && /^Put it here, at 4/.test(pk.there) && o3[3] === o2[0] && o3[0] === o2[1], 'or tap an exercise, then tap where it should go', { pk, o3: o3.slice(0, 5) });
 
-  // closing: today's order can be the template's too, and that can be undone
+  // closing: nothing to answer on the way (whether the template takes it is asked once, at the end)
   await p.keyboard.press('Escape'); await p.waitForTimeout(700);
-  const offer = await toastText();
-  await toastAct();
-  const t1 = await tpl();
-  const said = await toastText();
-  r.ok(/New order for today\./.test(offer || '') && /Keep it in the template/.test(offer) && t1.join() === o3.join() && /“Full Body” changed\./.test(said || ''), 'closing offers to keep the new order in the template, and it’s changed there and then', { offer, said });
-  await toastAct();
-  r.ok((await tpl()).join() === t0.join(), 'Undo puts the template’s order back');
+  r.ok(!(await toastText()) && !(await p.evaluate(() => document.querySelector('.sheet-wrap.in'))) && (await tpl()).join() === t0.join() && (await order()).join() === o3.join(), 'closing keeps the new order for the workout, with no question on the way', await toastText());
 
   // a long press on the strip picks that exercise up
   await finger('#workout .nav-ex[data-i]', 1, 0, 620); await p.waitForTimeout(600);
@@ -76,52 +70,29 @@ const { open, report } = require('./lib');
   await p.keyboard.press('Escape'); await p.waitForTimeout(600);
   await t.ev(`(() => { state.settings.view = 'focus'; save(true); renderWorkout(true); })()`); await p.waitForTimeout(300);
 
-  // removing an exercise asks about the template
-  const gone = (await order())[1], goneName = await t.ev('getEx(A().ex[1].exId).name');
+  // removing an exercise: gone from the workout at once, with Undo; nothing asked
+  const gone = (await order())[1];
   await t.ev('exMenu(1)'); await p.waitForTimeout(500); await t.menu('Remove exercise', 600);
-  const q1 = await t.sheetText();
-  await t.inSheet('[data-a="ok"]', 600);
-  const rm = { tpl: await tpl(), wo: await order(), toast: await toastText() };
-  r.ok(/Remove from “Full Body” too\?/.test(q1) && q1.includes(goneName) && /Just today/.test(q1) && !rm.tpl.includes(gone) && !rm.wo.includes(gone) && rm.tpl.length === t0.length - 1 && /today and from “Full Body”/.test(rm.toast || ''), 'removing an exercise asks “Remove from the template too?”; yes takes it out of the template there and then', { q1, toast: rm.toast });
+  const rm = { sheet: await p.evaluate(() => !!document.querySelector('.sheet-wrap.in')), tpl: await tpl(), wo: await order(), toast: await toastText() };
+  r.ok(!rm.sheet && !rm.wo.includes(gone) && rm.tpl.join() === t0.join() && /^Removed .+\.Undo$/.test(rm.toast || ''), 'removing an exercise takes it out of the workout straight away, with Undo, and asks nothing', rm.toast);
   await toastAct();
-  r.ok((await tpl()).join() === t0.join() && (await order()).includes(gone), 'Undo brings it back, in the workout and in the template');
-  await t.ev('exMenu(1)'); await p.waitForTimeout(500); await t.menu('Remove exercise', 600);
-  await t.inSheet('[data-a="sheetClose"]', 600);
-  r.ok((await tpl()).join() === t0.join() && !(await order()).includes(gone) && /^Removed .+\.Undo$/.test(await toastText() || ''), '“Just today” leaves the template as it was', await toastText());
+  r.ok((await order()).includes(gone), 'Undo brings it back');
 
-  // adding asks too; the new one goes to the end of both
+  // adding: it goes last, nothing asked, and the note offers to move it
   await t.click('#workout .wo-nav [data-a="woAddEx"]', 700);
   const pick = await p.evaluate(() => { const b = [...document.querySelectorAll('.sheet-wrap.in [data-a="tog"]')].find(x => x.dataset.id !== 'nope'); b.click(); return b.dataset.id; });
   await p.waitForTimeout(250); await t.inSheet('[data-a="done"]', 700);
-  const q2 = await t.sheetText();
-  await t.inSheet('[data-a="ok"]', 600);
-  const ad = { tpl: await tpl(), wo: await order(), toast: await toastText() };
-  r.ok(/Add to “Full Body” too\?/.test(q2) && ad.wo[ad.wo.length - 1] === pick && ad.tpl[ad.tpl.length - 1] === pick && ad.tpl.length === t0.length + 1 && /Added to “Full Body” too\./.test(ad.toast || ''), 'adding an exercise puts it last and asks “Add to the template too?”; yes adds it to the template there and then', { q2, toast: ad.toast });
-  await toastAct();
-  r.ok((await tpl()).join() === t0.join(), 'and Undo takes it back out of the template');
-  // said no: the new exercise can be moved straight from the note
-  await t.click('#workout .wo-nav [data-a="woAddEx"]', 700);
-  await p.evaluate(() => document.querySelectorAll('.sheet-wrap.in [data-a="tog"]')[1].click()); await p.waitForTimeout(250); await t.inSheet('[data-a="done"]', 700);
-  await t.inSheet('[data-a="sheetClose"]', 600);
-  const mv = await toastText();
+  const mv = await toastText(), ad = await order();
+  r.ok(ad[ad.length - 1] === pick && !(await p.evaluate(() => document.querySelector('.sheet-wrap.in'))) && /Added at the end\.Move/.test(mv || ''), 'adding an exercise puts it last and asks nothing; the note says so', mv);
   await toastAct(); await p.waitForTimeout(300);
-  r.ok(/Added at the end\.Move/.test(mv || '') && await p.evaluate(() => { const s = document.querySelector('.sheet-wrap.in.order'), rows = s && s.querySelectorAll('.ord-row'); return !!s && rows[rows.length - 1].classList.contains('picked'); }), 'said “Just today”: the note says it’s at the end, and Move opens the order with it picked up', mv);
+  r.ok(await p.evaluate(() => { const s = document.querySelector('.sheet-wrap.in.order'), rows = s && s.querySelectorAll('.ord-row'); return !!s && rows[rows.length - 1].classList.contains('picked'); }), 'Move opens the order with it picked up');
   await p.keyboard.press('Escape'); await p.waitForTimeout(600);
 
-  // replacing one
+  // replacing one: swapped in the workout, nothing asked
   const oldId = (await order())[0];
   await t.ev('exMenu(0)'); await p.waitForTimeout(500); await t.menu('Replace exercise', 700);
   const neu = await p.evaluate(old => { const b = [...document.querySelectorAll('.sheet-wrap.in [data-a="tog"]')].find(x => x.dataset.id !== old); b.click(); return b.dataset.id; }, oldId);
   await p.waitForTimeout(700);
-  const q3 = await t.sheetText();
-  const at = (await tpl()).indexOf(oldId);
-  await t.inSheet('[data-a="ok"]', 600);
-  r.ok(/Use it in “Full Body” from now on\?/.test(q3) && (await tpl())[at] === neu && !(await tpl()).includes(oldId), 'replacing an exercise asks whether the template should use the new one from now on', q3);
-
-  // the question can be turned off, and a workout that isn't from a template never asks
-  await t.ev(`(() => { state.settings.tplAsk = false; save(true); })()`);
-  const before = await tpl();
-  await t.ev('exMenu(1)'); await p.waitForTimeout(500); await t.menu('Remove exercise', 600);
-  r.ok(!(await p.evaluate(() => document.querySelector('.sheet-wrap.in'))) && (await tpl()).join() === before.join(), 'with “Ask to change the template” off in Settings, nothing is asked and the template stays');
+  r.ok((await order())[0] === neu && !(await p.evaluate(() => document.querySelector('.sheet-wrap.in'))) && (await tpl()).join() === t0.join(), 'replacing an exercise swaps it in the workout and asks nothing on the way');
   await r.done(t);
 })();

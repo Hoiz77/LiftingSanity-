@@ -403,6 +403,21 @@ body.has-mini #view { padding-bottom: calc(var(--tabbar) + 120px + env(safe-area
 .card.resume { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; margin-bottom: 16px; background: var(--good-soft); border-color: transparent; }
 .card.resume > span:nth-child(2) { flex: 1; display: grid; }
 .card.resume small { color: var(--ink-2); }
+/* Train: your last workout, to do again exactly as it was */
+.card.repeat-last { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; margin-bottom: 16px; text-align: start; }
+.card.repeat-last > .i:first-child { width: 22px; height: 22px; color: var(--accent); flex-shrink: 0; }
+.card.repeat-last > span { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.card.repeat-last small { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card.repeat-last .chev { color: var(--ink-3); flex-shrink: 0; }
+/* the finish question: what you changed in a workout from a template, and keeping it there */
+.keep-tpl { margin: 4px 0 14px; padding: 12px 14px; border-radius: 14px; background: var(--panel-2); }
+.keep-tpl .eyebrow { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.keep-tpl .eyebrow .i { width: 15px; height: 15px; }
+.keep-tpl ul { margin: 0 0 10px; padding-inline-start: 18px; display: grid; gap: 3px; font-size: calc(15px * var(--fs, 1)); line-height: 1.35; }
+.keep-tpl > p { margin: 0; }
+.keep-row { display: flex; align-items: center; gap: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.keep-row > span { flex: 1; display: grid; gap: 2px; }
+.keep-row small { color: var(--ink-2); font-size: calc(13px * var(--fs, 1)); }
 .live-dot { position: relative; width: 10px; height: 10px; border-radius: 50%; background: var(--good); flex-shrink: 0; }
 .live-dot::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; background: var(--good); opacity: .25; animation: pulse 1.6s ease-in-out infinite; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
