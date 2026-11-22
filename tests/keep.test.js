@@ -1,9 +1,10 @@
 // what you change in a workout from a template is kept: one question when you finish lists the changes (exercises
 // swapped, added, taken out, moved; sets added or taken out) and keeps them in the template, or Settings keeps them
-// every time or never; and the last workout can be done again exactly as it was, or logged again as done
+// every time or never; your last session starts again in one tap, filled in to build on; and when your last session
+// did more than its template, Train suggests taking that into the template
 const { open, report } = require('./lib');
 (async () => {
-  const r = report('Keep your changes, and repeat your last workout');
+  const r = report('Keep your changes, start from your last session, and a template that catches up');
   const t = await open({ width: 393, height: 852, settings: { keypad: 'app', installHint: false } }), p = t.p;
   const tpl = () => t.ev('state.templates.find(x => x.name === "Full Body").ex.map(e => e.exId + ":" + e.sets.length)');
   const wo = () => t.ev('A().ex.map(x => x.exId + ":" + x.sets.length)');
@@ -110,29 +111,56 @@ const { open, report } = require('./lib');
   await t.click('[data-a="setTplKeep"][data-v="ask"]', 300);
   r.ok(await t.ev('state.settings.tplKeep') === 'ask', 'and changes it');
 
-  // repeat the last workout: started with everything filled in, or logged again as done
+  // your last session, one tap from Train: the same exercises, sets, weights and reps, to build on
   await t.tab('train');
   const last = await t.ev('(() => { const w = mine(state.workouts).slice(-1)[0]; return { n: state.workouts.length, name: w.name, sets: w.ex.map(x => x.exId + " " + x.sets.map(s => s.t + (s.w ?? "") + "x" + (s.r ?? "") + (s.sec ?? "")).join(",")) }; })()');
   const card = await t.text('.repeat-last');
-  r.ok(/Repeat your last workout/.test(card) && card.includes(last.name), 'Train offers to repeat your last workout, by name', card);
-  await t.click('[data-a="repeatLast"]', 600);
-  const opts = (await t.sheetText()).replace(/\s+/g, ' ');
-  r.ok(/Start it, same weights and reps/.test(opts) && /Log it again as done/.test(opts), 'with two ways: start it filled in, or log it again as done', opts);
-  await t.menu('Start it, same weights and reps', 900);
+  r.ok(/Your last session/.test(card) && card.includes(last.name) && /Start/.test(card), 'Train shows your last session by name, with Start', card);
+  await t.click('[data-a="repeatLast"]', 900);
   const again = await t.ev('A().ex.map(x => x.exId + " " + x.sets.map(s => s.t + (s.w ?? "") + "x" + (s.r ?? "") + (s.sec ?? "")).join(","))');
   const none = await t.ev('A().ex.every(x => x.sets.every(s => !s.done))');
-  r.ok(again.join('|') === last.sets.join('|') && none, 'started: the same exercises, sets, weights and reps, ready to check off', { again: again.slice(0, 2), last: last.sets.slice(0, 2) });
+  r.ok(again.join('|') === last.sets.join('|') && none && !(await p.evaluate(() => document.querySelector('.sheet-wrap.in'))), 'one tap starts it: the same exercises, sets, weights and reps, ready to check off', { again: again.slice(0, 2), last: last.sets.slice(0, 2) });
   await t.ev('discardActive()'); await p.waitForTimeout(400);
-  await t.click('[data-a="repeatLast"]', 600);
-  await t.menu('Log it again as done', 1500);
-  const logged = await t.ev('(() => { const w = state.workouts[state.workouts.length - 1]; return { n: state.workouts.length, sets: w.ex.map(x => x.exId + " " + x.sets.map(s => s.t + (s.w ?? "") + "x" + (s.r ?? "") + (s.sec ?? "")).join(",")), done: w.ex.every(x => x.sets.every(s => s.done)), fresh: Date.now() - w.end < 60e3 }; })()');
-  r.ok(logged.n === last.n + 1 && logged.sets.join('|') === last.sets.join('|') && logged.done && logged.fresh, 'logged again: an exact copy saved as today’s workout', logged);
-  await closeFinish();
   // from History too
   await t.ev(`workoutSheet(state.workouts[state.workouts.length - 1].id)`); await p.waitForTimeout(600);
-  await t.inSheet('[data-a="repeat"]', 600);
-  r.ok(/Log it again as done/.test(await t.sheetText()), 'Do it again in History offers the same two ways');
-  await p.keyboard.press('Escape'); await p.waitForTimeout(400);
+  await t.inSheet('[data-a="repeat"]', 900);
+  r.ok(await t.ev('!!A() && A().ex.length') === last.sets.length && !(await p.evaluate(() => document.querySelector('.sheet-wrap.in'))), 'Do it again in History starts it straight away too');
+  await t.ev('discardActive()'); await p.waitForTimeout(400);
+
+  // a last session that did more than its template: Train suggests taking it in
+  const ft = () => t.ev('state.templates.find(x => x.name === "Full Body").ex.map(e => e.exId + ":" + workSets(e.sets))');
+  const lastFrom = id => t.ev(`(() => { const tp = state.templates.find(x => x.name === 'Full Body'); const s = Date.now() - 600e3;
+    const ex = tp.ex.filter((e, i) => i !== 1).slice(0, 3).map((e, i) => ({ id: 'x' + i, exId: e.exId, uni: !!e.uni, sets: e.sets.filter(o => o.t !== 'W').map((o, j) => ({ id: 's' + i + j, t: o.t, side: o.side, pair: o.pair, w: 20, r: 8, done: true })) }));
+    ex[0].sets.push({ id: 'extra', t: 'N', w: 20, r: 8, done: true });
+    ex.push({ id: 'new', exId: 'cable-crossover', uni: false, sets: [{ id: 'n1', t: 'N', w: 15, r: 12, done: true }] });
+    state.workouts.push({ id: '${id}', name: tp.name, tplId: tp.id, start: s, end: s + 1800e3, prs: [], ex }); save(true); render(); })()`);
+  const f0 = await ft();
+  await lastFrom('S1'); await p.waitForTimeout(300);
+  const sug = await t.text('.tpl-sug');
+  const firstName = await t.ev('getEx(state.templates.find(x => x.name === "Full Body").ex[0].exId).name');
+  r.ok(/Update “Full Body” to match your last session\?/.test(sug || '') && sug.includes(`${firstName}: ${f0[0].split(':')[1]} → ${+f0[0].split(':')[1] + 1} sets`) && /Added Cable Crossover/.test(sug) && !/Took out/.test(sug), 'it lists what the session did more (a set, an exercise), never what it skipped', sug);
+  await t.click('[data-a="sugApply"]', 500);
+  const f1 = await ft(), said2 = await toastText();
+  r.ok(f1[0] === `${f0[0].split(':')[0]}:${+f0[0].split(':')[1] + 1}` && f1.includes(f0[1]) && f1[f1.length - 1] === 'cable-crossover:1' && f1.length === f0.length + 1 && /now matches your last session\.Undo/.test(said2 || '') && !(await p.$('.tpl-sug')),
+    'Update template: the set and the exercise go in, the skipped exercise stays where it was', { f0: f0.slice(0, 3), f1: f1.slice(0, 3), said2 });
+  await p.evaluate(() => document.querySelector('#toast [data-a="toastAct"]').click()); await p.waitForTimeout(400);
+  r.ok((await ft()).join() === f0.join(), 'and Undo puts the template back');
+  await t.click('[data-a="sugSkip"]', 400);
+  await t.tab('progress'); await t.tab('train');
+  r.ok(!(await p.$('.tpl-sug')) && (await ft()).join() === f0.join(), 'Not now puts it away for that session, and the template stays');
+  await lastFrom('S2'); await p.waitForTimeout(300);
+  r.ok(!!(await p.$('.tpl-sug')), 'a later session that does more brings it back');
+  await t.ev(`(() => { state.settings.tplKeep = 'never'; save(true); render(); })()`); await p.waitForTimeout(200);
+  r.ok(!(await p.$('.tpl-sug')), 'with “Just that day” in Settings, nothing is suggested');
+  await t.ev(`(() => { state.settings.tplKeep = 'ask'; save(true); render(); })()`);
+  // said no at the finish: not suggested afterwards
+  await t.ev(`startFromTemplate(state.templates.find(x => x.name === "Full Body").id)`); await p.waitForTimeout(600);
+  await t.click('#workout .wo-nav [data-a="woAddEx"]', 700);
+  await p.evaluate(() => [...document.querySelectorAll('.sheet-wrap.in [data-a="tog"]')][7].click()); await p.waitForTimeout(250); await t.inSheet('[data-a="done"]', 700);
+  await t.ev(`(() => { const w = A(); for (const x of [w.ex[0], w.ex[w.ex.length - 1]]) for (const s of x.sets) { s.done = true; s.w = 20; s.r = 8; } save(); renderWorkout(true); })()`);
+  await finish(); await t.inSheet('[data-a="keepTog"]', 200); await t.inSheet('[data-a="ok"]', 1500);
+  await closeFinish(); await t.tab('train');
+  r.ok(!(await p.$('.tpl-sug')), 'switched off on the finish question: Train doesn’t suggest it again afterwards');
 
   // the old question setting goes away on loading
   r.ok(await t.ev(`(() => { const d = migrate({ settings: { tplAsk: false } }); return !('tplAsk' in d.settings) && d.settings.tplKeep === 'ask'; })()`), 'an old “ask during the workout” setting is replaced by the question at the end');

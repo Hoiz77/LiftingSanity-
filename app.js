@@ -600,7 +600,7 @@ function pickPhoto(exId) {
 
 const KEY = 'liftingsanity:data:v1';
 // shown at the bottom of Settings; goes up with the offline cache in sw.js (a test checks they match)
-const APP_VERSION = 56;
+const APP_VERSION = 57;
 let state;
 let storageOK = true;
 // set when saved data couldn't be read or set aside: the app then never writes over it
@@ -2663,6 +2663,7 @@ VIEWS.train = function () {
     h += `<button class="card resume" data-a="resume"><span class="live-dot"></span><span><b>${esc(w.mode === 'edit' ? T('Editing {name}', { name: w.name }) : T('{name} in progress', { name: w.name }))}</b><small>${w.mode === 'edit' ? T('{n} sets done', { n: woTally(w).done }) : T('{n} sets done · started {time}', { n: woTally(w).done, time: fmtTime(w.start) })}</small></span><span class="btn primary sm">${T('Resume')}</span></button>`;
   }
   h += repeatLastCard();
+  h += tplSugCard();
   h += split ? splitCard(split) : `<section class="card pad"><h2>${T('No split picked')}</h2><p class="muted">${T('Pick a ready-made split below, or build templates of your own.')}</p></section>`;
   h += `<div class="quick"><button class="btn wide" data-a="startEmpty">${icon('plus')}${T('Start an empty workout')}</button><button class="btn wide" data-a="newTpl">${icon('edit')}${T('New template')}</button></div>`;
   h += templatesSection(split);
@@ -3129,10 +3130,56 @@ function startFromTemplate(tplId, splitId, day) {
 }
 // your most recent workout (not a sample one)
 const lastOwn = () => mine(state.workouts).slice(-1)[0] || null;
+// Train: your last session, one tap to do it again and build on it
 function repeatLastCard() {
   const w = lastOwn();
   if (!w || state.active) return '';
-  return `<button class="card repeat-last" data-a="repeatLast">${icon('repeat')}<span><b>${T('Repeat your last workout')}</b><small>${TN(w.ex.length, '{name} · {when} · {n} exercise', '{name} · {when} · {n} exercises', { name: esc(w.name), when: esc(relDay(w.start)) })}</small></span>${icon('right', 'chev')}</button>`;
+  return `<button class="card repeat-last" data-a="repeatLast" aria-label="${esc(T('Start your last session again: {name}', { name: w.name }))}">${icon('repeat')}<span><small class="eyebrow">${T('Your last session')}</small><b>${esc(w.name)}</b><small>${TN(w.ex.length, '{when} · {n} exercise · last time’s weights to start', '{when} · {n} exercises · last time’s weights to start', { when: esc(relDay(w.start)) })}</small></span><span class="pill-btn">${icon('play')}${T('Start')}</span></button>`;
+}
+/* ----- your last session did more than its template (an exercise added or swapped in, more sets, another order):
+   Train suggests taking that into the template. What it didn't do (an exercise skipped, fewer sets) is never taken
+   out: that's often just a short day. Not shown again for that session once answered. ----- */
+const workSets = sets => liftSets(sets).filter(s => s.t !== 'W').length;
+function tplSuggestion() {
+  if (keepMode() === 'never' || state.active) return null;
+  const w = lastOwn();
+  if (!w || !w.tplId || state.flags.tplSugSkip === w.id) return null;
+  const t = tplById(w.tplId);
+  if (!t || !t.ex.length) return null;
+  const used = new Set(), pairs = w.ex.map(x => { const i = t.ex.findIndex((e, k) => !used.has(k) && e.exId === x.exId); if (i >= 0) used.add(i); return [x, i]; });
+  const items = [];
+  for (const [x, i] of pairs) {
+    if (i < 0) items.push(T('Added {name}', { name: getEx(x.exId).name }));
+    else if (workSets(x.sets) > workSets(t.ex[i].sets)) items.push(TN(workSets(x.sets), '{name}: {was} → {n} set', '{name}: {was} → {n} sets', { name: getEx(x.exId).name, was: workSets(t.ex[i].sets) }));
+  }
+  const idx = pairs.map(p => p[1]).filter(i => i >= 0);
+  if (idx.some((v, k) => k && v < idx[k - 1])) items.push(T('New order'));
+  if (!items.length) return null;
+  // a working set more, like the template's last one (a left and right pair when one side at a time)
+  const more = (e, n) => {
+    const c = clone(e), pair = c.sets.length > 1 && c.sets[c.sets.length - 1].side && c.sets[c.sets.length - 2].side ? c.sets.slice(-2) : c.sets.slice(-1);
+    for (let k = workSets(c.sets); k < n; k++) c.sets.push(...pair.map(o => ({ ...clone(o), t: o.t === 'W' ? 'N' : o.t })));
+    return c;
+  };
+  // the session's exercises in its order, then each one it skipped back after the one it came after in the template
+  const seq = pairs.map(([x, i]) => ({ i, e: i < 0 ? (o => { for (const st of o.sets) delete st.tw; return o; })(tplExOf(x, null)) : more(t.ex[i], workSets(x.sets)) }));
+  t.ex.forEach((e, i) => {
+    if (used.has(i)) return;
+    let at = 0;
+    for (let k = i - 1; k >= 0; k--) { const p = seq.findIndex(o => o.i === k); if (p >= 0) { at = p + 1; break; } }
+    seq.splice(at, 0, { i, e: clone(e) });
+  });
+  const next = seq.map(o => o.e);
+  tidySupersets(next);
+  return { w, t, items, next };
+}
+function tplSugCard() {
+  const sg = tplSuggestion();
+  if (!sg) return '';
+  return `<section class="card tpl-sug"><p class="eyebrow accent">${icon('edit')}${T('Suggestion')}</p><h3>${T('Update “{name}” to match your last session?', { name: esc(sg.t.name) })}</h3>
+    <ul>${sg.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+    <p class="muted small">${T('Exercises you skipped stay in it.')}</p>
+    <div class="row-btns left"><button class="btn sm primary" data-a="sugApply">${T('Update template')}</button><button class="btn sm ghost" data-a="sugSkip">${T('Not now')}</button></div></section>`;
 }
 function startEmpty() {
   const h = new Date().getHours();
@@ -3140,11 +3187,11 @@ function startEmpty() {
   beginWorkout({ id: uid(), name, start: Date.now(), end: null, tplId: null, splitId: null, day: null, note: '', ex: [], cur: 0 });
 }
 // a workout again, exactly as it was: the same exercises in the same order, the same sets, with the weights, reps,
-// times and effort filled in (done: every set checked, for logging it again as it is)
-function copyOfWorkout(src, done) {
+// times and effort filled in to build on
+function copyOfWorkout(src) {
   const w = { id: uid(), name: src.name, start: Date.now(), end: null, tplId: src.tplId && tplById(src.tplId) ? src.tplId : null, splitId: null, day: null, note: '', cur: 0,
     ex: src.ex.map(x => ({ id: uid(), exId: x.exId, rest: x.rest, uni: x.uni, ss: x.ss, note: x.note || '', sets: x.sets.map(s => {
-      const c = { id: uid(), t: s.t, tr: s.tr || '', trir: s.trir ?? null, done: !!done };
+      const c = { id: uid(), t: s.t, tr: s.tr || '', trir: s.trir ?? null, done: false };
       for (const f of ['side', 'pair', 'w', 'r', 'sec', 'dist', 'rir', 'tw']) if (s[f] != null) c[f] = s[f];
       return c;
     }) })) };
@@ -3152,24 +3199,6 @@ function copyOfWorkout(src, done) {
   return w;
 }
 function repeatWorkout(src) { if (src) beginWorkout(copyOfWorkout(src)); }
-// the same workout logged again as done, now, for as long as it took then
-function logAgain(src) {
-  if (!src) return;
-  if (state.active) { toast(T('Finish your open workout first.')); return; }
-  const w = copyOfWorkout(src, true);
-  w.start = Date.now() - Math.max(60e3, (src.end || src.start + 3600e3) - src.start);
-  delete w.plan0;
-  state.active = w;
-  finishWorkout();
-}
-// Repeat: start it with everything filled in, or log it again as it is
-function repeatSheet(src) {
-  if (!src) return;
-  menuSheet(T('Repeat {name}', { name: src.name }), [
-    [T('Start it, same weights and reps'), 'play', () => repeatWorkout(src), { sub: T('Every exercise and set as you did it, filled in and ready to check off.') }],
-    [T('Log it again as done'), 'check', () => logAgain(src), { sub: T('Saves an exact copy as today’s workout, every set checked.') }]
-  ]);
-}
 function editWorkout(id) {
   const src = state.workouts.find(w => w.id === id);
   if (!src) return;
@@ -3229,11 +3258,11 @@ function finishPrompt() {
     ok: editing ? T('Save') : T('Finish workout'), cancel: T('Keep going'),
     onOk: def => {
       const box = $('[data-f="keepTpl"]', def.el), keep = !!ch && (mode === 'always' || !!(box && box.classList.contains('on')));
-      setTimeout(() => finishWorkout(keep), 30);
+      setTimeout(() => finishWorkout(keep, !!ch && !keep), 30);
     }
   });
 }
-function finishWorkout(keep) {
+function finishWorkout(keep, declined) {
   const w = A();
   if (!w) return;
   const editing = w.mode === 'edit', editOf = w.editOf;
@@ -3250,6 +3279,7 @@ function finishWorkout(keep) {
     const sp = splitById(w.splitId);
     if (sp && w.day != null && sp.days[w.day] === w.tplId) sp.pos = (w.day + 1) % Math.max(1, sp.days.length);
   }
+  if (declined) state.flags.tplSugSkip = w.id;
   state.active = null;
   state.rest = null;
   resetWoUI();
@@ -3259,7 +3289,7 @@ function finishWorkout(keep) {
   render();
   renderWorkout();
   renderRest();
-  // kept: the end screen doesn't offer to update the template again
+  // kept: the end screen doesn't offer to update the template again; said no: Train doesn't suggest it later
   if (ch) ui.keptTpl = w.id;
   if (canMove() && !calm()) setTimeout(() => finishScreen(w.id, editing ? 'edit' : 'new'), 280); else finishScreen(w.id, editing ? 'edit' : 'new');
   if (ch) keepTplChanges(ch);
@@ -4275,12 +4305,12 @@ function tplChanges(w) {
   return { t, items, next };
 }
 // keep the changes in the template, with a way back
-function keepTplChanges(ch) {
+function keepTplChanges(ch, msg) {
   if (!ch || !state.templates.includes(ch.t)) return;
   const before = ch.t.ex;
   ch.t.ex = ch.next;
   save(); render();
-  toast(T('“{name}” now has today’s changes.', { name: ch.t.name }), { label: T('Undo'), fn: () => { if (state.templates.includes(ch.t)) { ch.t.ex = before; save(); render(); } } });
+  toast(msg || T('“{name}” now has today’s changes.', { name: ch.t.name }), { label: T('Undo'), fn: () => { if (state.templates.includes(ch.t)) { ch.t.ex = before; save(); render(); } } });
 }
 // the list of changes on the finish question, with the switch to keep them
 function changesHTML(ch, mode) {
@@ -5977,7 +6007,7 @@ function workoutSheet(id) {
     actions: {
       edit: () => editWorkout(id),
       cards: () => finishScreen(id, 'past'),
-      repeat: () => repeatSheet(state.workouts.find(o => o.id === id)),
+      repeat: () => { closeAllSheets(); repeatWorkout(state.workouts.find(o => o.id === id)); },
       saveTpl: () => templateFromWorkout(state.workouts.find(o => o.id === id)),
       del: (b, def) => confirmSheet({ title: T('Delete this workout?'), text: T('It’s removed from your history, charts and records.'), ok: T('Delete workout'), danger: true,
         onOk: () => {
@@ -6688,9 +6718,12 @@ VIEWS.settings = function () {
 // kept on the device, not in your data, so a restored backup doesn't bring old notes back
 const NEWS_KEY = 'liftingsanity:seen-version';
 const CHANGELOG = [
+  { v: 57, items: [
+    ['repeat', 'Pick up where you left off', 'Your last session sits near the top of Train: one tap starts it with the same exercises, sets, weights and reps, to build on from there. Do it again in History does the same.'],
+    ['edit', 'A template that catches up', 'When your last session did more than its template (an exercise added, a set more, another order), Train suggests taking it into the template. Exercises you skipped stay in it.'],
+  ] },
   { v: 56, items: [
     ['edit', 'Your changes stay', 'Swap an exercise, add or take one out, move it, add or take away a set: when you finish, it lists what you changed and keeps it in the template, so next time starts the way you left it. Nothing stops you to ask during the workout any more. Settings → During a workout: ask at the end, always keep, or just that day.'],
-    ['repeat', 'Repeat your last workout', 'On Train: start your last workout again with the same exercises, sets, weights and reps filled in, or log it again as done in one tap. Do it again in History offers the same.'],
   ] },
   { v: 55, items: [
     ['trophy', 'Records that count', 'More weight on a weighted pull-up or dip is a Heaviest record now, even with fewer reps. Moving an older workout past your newest one works every record out again, so no workout keeps a record it no longer beats.'],
@@ -7044,7 +7077,9 @@ const ACT = {
   copies: () => copiesSheet(),
   dismissInstall: () => { state.settings.installHint = false; save(); render(); },
   startEmpty: () => startEmpty(),
-  repeatLast: () => repeatSheet(lastOwn()),
+  repeatLast: () => repeatWorkout(lastOwn()),
+  sugApply: () => { const sg = tplSuggestion(); if (sg) keepTplChanges({ t: sg.t, next: sg.next }, T('“{name}” now matches your last session.', { name: sg.t.name })); },
+  sugSkip: () => { const w = lastOwn(); if (w) state.flags.tplSugSkip = w.id; save(); render(); },
   startDay: b => startFromTemplate(splitById(b.dataset.split).days[+b.dataset.day], b.dataset.split, +b.dataset.day),
   dayPreview: b => tplPreviewSheet(splitById(b.dataset.split).days[+b.dataset.day], b.dataset.split, +b.dataset.day),
   tplPreview: b => tplPreviewSheet(b.dataset.id),
