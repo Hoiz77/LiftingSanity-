@@ -221,6 +221,22 @@ const ex = (id, exId, sets, extra = {}) => ({ id, exId, rest: 90, uni: false, ss
   const saved = await t.ev('state.workouts[state.workouts.length - 1].ex.map(x => x.sets.length)');
   r.ok(JSON.stringify(saved) === '[1]', 'only the finished sets are saved', saved);
 
+  // Next goes to an exercise you skipped before it says you're done, and the rest timer only runs while sets are left
+  const plan = done => load({ tplId: 'tz', ex: ['barbell-curl', 'barbell-bench-press', 'cable-pulldown'].map((id, i) => ex('x' + i, id, [set('s' + i, 'N', { w: 30, r: 8, done: done[i] })])) });
+  await plan([false, true, false]);
+  const order = await t.ev('[nextExIndex(A(), 0), nextExIndex(A(), 1), nextExIndex(A(), 2)]');
+  r.ok(JSON.stringify(order) === '[2,2,0]', 'after the last exercise, Next goes back to the one you skipped', order);
+  await t.ev('state.settings.autoRest = true; toggleSet(0, 0)'); await t.p.waitForTimeout(300);
+  const mid = await t.ev('!!state.rest');
+  await t.ev('toggleSet(2, 0)'); await t.p.waitForTimeout(300);
+  r.ok(mid && await t.ev('!state.rest && nextExIndex(A(), 2) === null'), 'the last set of the plan doesn’t start a rest', mid);
+  // a message in a workout never covers Previous, Next or the set buttons, and goes when you change exercise
+  await plan([false, false, false]);
+  await t.ev("toast('Type how many reps you did first.')"); await t.p.waitForTimeout(500);
+  const hits = await t.p.evaluate(() => { const a = document.querySelector('#toast').getBoundingClientRect(); return [...document.querySelectorAll('#workout .exc-nav .btn, #workout .set-row button, #workout .wo-nav button, #workout .wo-h button')].filter(b => { const q = b.getBoundingClientRect(); return q.width && q.left < a.right && q.right > a.left && q.top < a.bottom && q.bottom > a.top; }).map(b => b.dataset.a); });
+  await t.ev('woGo(1)'); await t.p.waitForTimeout(300);
+  r.ok(!hits.length && !(await t.text('#toast.in')), 'a message in a workout covers no button, and goes when you move on', hits);
+
   // Settings: the RIR step can be turned off, and isn't offered with effort off
   await t.tab('settings');
   const row = await t.p.evaluate(() => { const b = document.querySelector('[data-a="tgl"][data-k="padRir"]'); return b && b.closest('.set-item').textContent; });

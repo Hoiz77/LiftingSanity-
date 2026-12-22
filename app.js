@@ -363,14 +363,15 @@ function bodyClip(view, keys) {
 // one view of the body with an exercise's muscles lit: the main one in red, the helpers in blue, melting out at the edges as
 // the live body does. In the big pictures the rest of the body steps back a shade and the lit muscles throw their light
 // around them, and in the exercise's details (key) each muscle is a layer of its own (data-m), so the key can light one up
-function figure(view, ex, crop, big, key) {
-  const { main, help } = figMuscles(ex), P = BD[figSex()][view], L = figLookNow || figLook();
+const figure = (view, ex, crop, big, key) => figureOf(view, figMuscles(ex), crop, big, key, ex.m === 'cardio');
+function figureOf(view, { main, help, soft = [] }, crop, big, key, beat) {
+  const P = BD[figSex()][view], L = figLookNow || figLook();
   const mk = main.filter(k => P[k]), hk = help.filter(k => P[k]);
   const layer = (keys, two) => `<g${key ? ` data-m="${keys[0]}"` : ''}>${big ? `<g filter="url(#bd-halo)" fill="${two ? L.hit2 : L.hit}" opacity=".42">${keys.map(k => `<use href="#bm-${view}-${k}"/>`).join('')}</g>` : ''}<g clip-path="url(#${bodyClip(view, keys)})"><use href="#bl-${view}" filter="url(#${two ? 'bd-hit2' : 'bd-hit'})"/></g></g>`;
   const paint = (keys, two) => !keys.length ? '' : key ? keys.map(k => layer([k], two)).join('') : layer(keys, two);
-  const heart = ex.m === 'cardio' && view === 'front' ? `<use href="#bd-heart" fill="${L.hit}"/>` : '';
+  const heart = beat && view === 'front' ? `<use href="#bd-heart" fill="${L.hit}"/>` : '';
   const recede = styleNow() === 'y2k' || big ? ' filter="url(#bd-base)"' : '';
-  return `<svg viewBox="${CROPS[figSex()][crop]}" aria-hidden="true"><use href="#bd-${view}"${recede}/>${paint(hk, true)}${paint(mk)}${heart}</svg>`;
+  return `<svg viewBox="${CROPS[figSex()][crop]}" aria-hidden="true"><use href="#bd-${view}"${recede}/>${paint(hk, true)}${soft.length ? `<g opacity=".5">${paint(soft.filter(k => P[k]))}</g>` : ''}${paint(mk)}${heart}</svg>`;
 }
 // the key under the big body map: the main muscle and its helpers, each a button that lights it up on the body
 function muscleKey(ex) {
@@ -464,6 +465,7 @@ function mvStart(box) {
   }
   const f0 = box.querySelector('img.f0'), f1 = box.querySelector('img.f1');
   if (!f0 || !f1) return;
+  f0.style.opacity = f1.style.opacity = '';
   mvAnim(f0, 'f0'); mvAnim(f1, 'f1');
 }
 function mvStop(box) {
@@ -584,7 +586,7 @@ function b3Make() {
   try { localStorage.setItem(B3_TRY, String((+localStorage.getItem(B3_TRY) || 0) + 1)); } catch (e) { /* no storage */ }
   let E = null;
   try {
-    E = window.LS_BODY3D.create(cv, { look: 'clay', bare: true, calm: !motionOn(), onframe: b3Frame, ontap: b3Tap,
+    E = window.LS_BODY3D.create(cv, { look: 'clay', bare: true, calm: !motionOn(), onframe: b3Frame, ontap: b3Tap, onthud: () => haptic(),
       ondrag: () => { ui.dragged = performance.now(); const h = B3.at; if (h) h.classList.add('used'); },
       onlost: () => { b3Drop(); if (++B3.lost > 3) B3.st = 'fail'; else setTimeout(b3Scan, 500); }, onslow: () => b3Tired('body') });
     if (E) E.load(...B3.bufs);
@@ -638,6 +640,8 @@ function b3Scan() {
   }
   if (B3.st !== 'ready') { if (B3.st === 'load') b3Pct(); return; }
   if (!B3.E && !b3Make()) return;
+  // a sheet on its way out keeps him until it's gone
+  if (B3.at && B3.at.isConnected && B3.at.closest('.sheet-wrap.out') && !h.closest('.sheet-wrap')) return;
   if (h === B3.at && B3.cv.isConnected) { if (!B3.rest && !B3.E.running && !document.hidden) B3.E.start(); return; }
   b3Mount(h);
 }
@@ -660,7 +664,8 @@ function b3Mount(h) {
 const b3Cols = () => { const L = figLook(); return { hit: L.hit, hit2: L.hit2 }; };
 function b3Show(h) {
   const E = B3.E, st = E.st, kind = h.dataset.b3, c = b3Cols();
-  E.mo.rate = 1; st.twin = kind === 'map' ? 1 : 0; st.chart = 0; st.part = 0;
+  E.mo.rate = 1; st.twin = kind === 'map' ? 1 : 0; st.chart = 0; st.part = 0; st.pinch = 0;
+  st.box = kind === 'hero' || kind === 'mv' ? 1 : 0; // framed just like the still pictures
   if (kind === 'me') { meShow(); return; }
   if (kind === 'fin') { finShow(); return; }
   E.shape({});
@@ -668,14 +673,19 @@ function b3Show(h) {
   if (kind === 'map') { E.motion('stand'); b3Paint(main, help); E.go('all'); b3Chart(h); st.yaw = st.ty = 0; }
   else {
     const m = moveOf(ex.id); // figMuscles' one main muscle, and only the helpers the body has
-    st.pad = kind === 'hero' ? [10, 10, 10, 10] : [14, 14, 14, 14];
     E.show(m.k, { main: main[0], help, again: 1, ...c });
     E.go(m.k); st.yaw = st.ty;
     B3.reps = 0; B3.side = 0;
     if (!motionOn()) { E.scrub(1); }
   }
-  // he's already in place when he appears
-  st.skip = true; for (let i = 0; i < 36; i++) E.step(1 / 30); st.skip = false; st.pump = st.pv = 0;
+  // he's already in place when he appears: in the very pose, and from the same side, as the still picture he takes over from
+  st.skip = true; for (let i = 0; i < 24; i++) E.step(1 / 20);
+  if (st.box && motionOn()) {
+    const f0 = h.querySelector('img.f0'), f1 = h.querySelector('img.f1'), end = !!f1 && +getComputedStyle(f1).opacity > .5;
+    if (f0 && f1) { f0.style.opacity = end ? 0 : 1; f1.style.opacity = end ? 1 : 0; }
+    E.still(end ? 1 : 0); E.step(0);
+  }
+  st.skip = false; st.pump = st.pv = 0;
 }
 // front and back stand exactly where they do in the still pictures (CHART: how tall those are in metres, and their middle)
 const CHART = [1.843, .865];
@@ -2722,11 +2732,14 @@ function toast(msg, action) {
   const el = $('#toast');
   el.innerHTML = `<span>${esc(msg)}</span>${action ? `<button data-a="toastAct">${esc(action.label)}</button>` : ''}`;
   el.classList.remove('dragging'); el.style.transform = ''; el.style.opacity = '';
+  const nav = document.body.classList.contains('wo-open') && $('#workout .wo-nav'); // in a workout it hangs under the exercise names
+  if (nav) el.style.setProperty('--wo-top', Math.round(nav.getBoundingClientRect().bottom) + 'px');
   el.classList.add('in');
   toast.action = action;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('in'), action ? 6000 : Math.max(2600, 1400 + msg.length * 45)); // longer messages stay long enough to read
 }
+const toastHide = () => { clearTimeout(toastTimer); $('#toast').classList.remove('in'); };
 // a message can be flicked away: up, down or to a side, and it's gone
 (() => {
   const el = $('#toast');
@@ -3154,6 +3167,18 @@ function splitVersionLine(split) {
     ? `<p class="split-ver">${T('Machine version')} · <button class="link" data-a="splitVersion" data-id="${split.id}">${T('Move to free weights')}</button></p>`
     : `<p class="split-ver">${T('Free weights')} · <button class="link" data-a="splitVersion" data-id="${split.id}">${T('Switch to machines')}</button></p>`;
 }
+// what a workout trains, at the top of its card: him from the front and the back with every muscle of the day lit (red: its
+// own exercises, blue: helping), and the ones with the most sets named beside him
+function dayStage(t) {
+  const ms = muscleSets([{ ex: t.ex.map(x => ({ ...x, sets: x.sets.map(s => ({ ...s, done: true })) })) }]).filter(([m]) => m !== 'fullbody');
+  if (!ms.length) return '';
+  const own = new Set(), P = BD[figSex()], onMap = m => P.front[m] || P.back[m];
+  for (const x of t.ex) for (const m of figMuscles(getEx(x.exId)).main) own.add(m);
+  // under six tenths of the most: a softer red
+  const sets = Object.fromEntries(ms), lit = [...own].filter(onMap), low = m => (sets[m] || 0) < ms[0][1] * .6, main = lit.filter(m => !low(m)), soft = lit.filter(low), help = ms.map(m => m[0]).filter(m => !own.has(m) && onMap(m)), top = ms.slice(0, 3), more = ms.length - top.length;
+  return `<div class="day-stage"><div class="ds-l"><small id="ds-t">${T('Sets today')}</small><ul aria-labelledby="ds-t">${top.map(([m, n]) => `<li style="--p:${Math.max(.1, n / ms[0][1]).toFixed(2)}"${own.has(m) ? '' : ' class="help"'}><b>${esc(MUSCLES[m])}</b><span>${trimNum(n, 1)}</span></li>`).join('')}${more > 0 ? `<li class="more">${T('+{n} more', { n: more })}</li>` : ''}</ul></div>
+    <div class="ds-him" aria-hidden="true">${['front', 'back'].map(v => figureOf(v, { main, help, soft }, 'full', true)).join('')}</div></div>`;
+}
 // today, at the top of Train: the workout that's up next (or a rest day, or done for today) and your last session
 function upNext(split) {
   const days = split.days.map(d => isRest(d) ? 'rest' : tplById(d) || null), n = days.length;
@@ -3164,12 +3189,11 @@ function upNext(split) {
   const head = !t ? '' : st.state === 'rest' ? `<p class="eyebrow good">${icon('moon')}${T('Rest day today')}</p><h3>${T('Recover')}</h3><p class="muted">${TN(t ? t.ex.length : 0, 'Next up: <b>{name}</b> {when} · {n} exercise', 'Next up: <b>{name}</b> {when} · {n} exercises', { name: esc(t ? t.name : ''), when: whenText(st.due) })}</p>`
     : st.state === 'done' ? `<p class="eyebrow good">${icon('check')}${T('Done for today')}</p><h3>${T('Nice work')}</h3><p class="muted">${st.rests ? TN(st.rests, 'Next up: <b>{name}</b> {when}, after a rest day', 'Next up: <b>{name}</b> {when}, after {n} rest days', { name: esc(t ? t.name : ''), when: whenText(st.due) }) : T('Next up: <b>{name}</b> {when}', { name: esc(t ? t.name : ''), when: whenText(st.due) })}</p>`
     : `<p class="eyebrow accent">${T('Up next · Day {day} of {n}', { day: pos + 1, n })} · ${T('Session #{n}', { n: nextSession() })}</p><h3>${esc(t.name)}</h3><div class="facts"><span>${icon('dumbbell')}${TN(t.ex.length, '{n} exercise', '{n} exercises')}</span><span>${icon('rows')}${TN(tplWorkingSets(t), '{n} working set', '{n} working sets', { n: trimNum(tplWorkingSets(t), 1) })}</span><span>${icon('clock')}${TN(est, 'about {n} min', 'about {n} min')}</span><span>${icon('calendar')}${last ? T('last done {when}', { when: relDay(last.start) }) : T('not done yet')}</span></div>`;
-  const strip = t ? t.ex.slice(0, 4) : [];
   // today's workout starts from the top of its card, above the list of what's in it (no scrolling to begin); on a
   // rest day or once it's done, training anyway stays under the list
   const startBtn = !t ? '' : `<button class="btn ${st.state === 'due' ? 'primary' : ''} big" data-a="startDay" data-split="${split.id}" data-day="${pos}">${icon('play')}${st.state === 'due' ? T('Start {name}', { name: esc(t.name) }) : T('Train anyway: start {name}', { name: esc(t.name) })}</button>`;
   return !t ? '' : `<section class="upnext ${st.state === 'due' ? '' : 'resting'}">
-      ${strip.length >= 3 ? `<div class="strip" aria-hidden="true">${strip.map(x => thumb(x.exId, 'tile')).join('')}</div>` : ''}
+      ${dayStage(t)}
       <div class="upnext-b">${head}
       ${st.state === 'due' ? startBtn + repeatLastCard(true) : ''}
       <ol class="ex-preview">${(ui.nextOpen ? t.ex : t.ex.slice(0, 5)).map(x => `<li><span>${thumb(x.exId, 'md')}<span class="exn"><b>${esc(getEx(x.exId).name)}</b><small>${esc(scheme(x.sets))}</small></span></span></li>`).join('')}</ol>
@@ -3764,12 +3788,14 @@ function finishWorkout(keep, declined) {
   save(true);
   wake(false);
   prAllHide();
-  render();
-  renderWorkout();
+  toastHide();
+  const over = canMove() && !calm();
+  if (!over) { render(); renderWorkout(); }
   renderRest();
   // kept: the end screen doesn't offer to update the template again; said no: Train doesn't suggest it later
   if (ch) ui.keptTpl = w.id;
-  if (canMove() && !calm()) setTimeout(() => finishScreen(w.id, editing ? 'edit' : 'new'), 280); else finishScreen(w.id, editing ? 'edit' : 'new');
+  finishScreen(w.id, editing ? 'edit' : 'new');
+  if (over) setTimeout(() => { if (A()) return; ui.woQuiet = true; render(); renderWorkout(); ui.woQuiet = false; }, 420);
   if (ch) keepTplChanges(ch);
   else if (samples.length) toast(T('Sample workouts cleared. From here on it’s all yours.'));
   keepCopy();
@@ -4241,12 +4267,24 @@ function finStrike() {
   E.motion(F.poses[F.i]); E.mo.rate = 1.3; F.posing = true;
   if (!motionOn()) E.scrub(1);
 }
+// the show's lift: he's been holding the start of it in the dark (the golden barbell at his shoulders, or his arms out wide)
+function finLift() {
+  const E = B3.E, F = ui.fin;
+  E.resume(); E.mo.dir = 1; E.mo.rate = F.poses[F.i] === 'victory' ? 1.15 : 1.5; F.posing = true;
+  finFrame();
+  if (F.up) F.up();
+}
 // he appears: in the pose already, or in the dark with the show about to start
 function finShow() {
   const F = ui.fin, E = B3.E, st = E.st, keys = F ? Object.keys(F.heat) : [];
   if (!F) return;
+  if (!F.done && motionOn()) {
+    E.motion(F.poses[0], { now: true }); E.pre(F.poses[0] === 'victory' ? 0 : .28); E.light({}); finFrame(true);
+    st.yaw = st.ty += F.poses[0] === 'bdb' ? -.5 : .45; st.d = st.td *= 1.06;
+    st.skip = true; for (let i = 0; i < 12; i++) E.step(1 / 30); st.skip = false;
+    F.live = true; F.play(); return;
+  }
   E.motion('stand'); finFrame(true);
-  if (!F.done && motionOn()) { E.light({}); st.yaw = st.ty = F.poses[0] === 'bdb' ? .5 : -.5; for (let i = 0; i < 12; i++) { st.skip = true; E.step(1 / 30); } st.skip = false; F.live = true; F.play(); return; }
   finLit(keys); finStrike(); E.mo.hold = 0;
   st.skip = true; for (let i = 0; i < 110; i++) E.step(1 / 30); st.skip = false; finFrame(true); st.pump = st.pv = 0;
 }
@@ -4255,8 +4293,9 @@ function finNext() {
   const F = ui.fin, E = B3.E;
   if (!F || !E) return;
   if (!F.done) { F.skip(); return; }
+  F.tapped = true;
   F.i = (F.i + 1) % F.poses.length;
-  finStrike(); finFrame(); E.mo.hold = Math.min(E.mo.hold, .3);
+  finStrike(); finFrame(); if (!E.mo.fly) E.mo.hold = Math.min(E.mo.hold, .3);
   haptic();
   b3Say(B3.at, FIN_POSE[F.poses[F.i]][5]());
 }
@@ -4264,10 +4303,11 @@ function finNext() {
 function finShowtime(F, at) {
   const keys = Object.keys(F.heat).sort((a, b) => F.heat[b] - F.heat[a]), ok = () => B3.E && ui.fin === F && !F.done && !F.posing;
   F.play = () => {
-    keys.forEach((k, i) => at(420 + i * 95, () => { if (!ok()) return; finLit(keys.slice(0, i + 1), F); B3.E.flex(.35); if (i < 10) haptic(); }));
-    at(520 + keys.length * 95, () => { if (!ok()) return; finLit(keys, F); finStrike(); finFrame(); });
+    const gap = Math.min(75, 480 / Math.max(1, keys.length));
+    keys.forEach((k, i) => at(320 + i * gap, () => { if (!ok()) return; finLit(keys.slice(0, i + 1), F); B3.E.flex(.2); if (i < 6) haptic(); }));
+    at(900, () => { if (!ok()) return; finLit(keys, F); finLift(); });
   };
-  F.skip = () => { const E = B3.E; if (F.done) return; if (E && F.live) { finLit(keys, F); if (!F.posing) { finStrike(); finFrame(); } E.mo.hold = 0; E.mo.lin = Math.max(E.mo.lin || 0, .8); } F.hit(); };
+  F.skip = () => { const E = B3.E; if (F.done) return; if (E && F.live) { finLit(keys, F); if (!F.posing) finLift(); E.mo.hold = 0; E.mo.lin = Math.max(E.mo.lin || 0, .8); } F.hit(); };
 }
 // a filled trophy on a 100-unit grid
 const TROPHY = (f, x, y, sc) => `<g transform="translate(${x} ${y}) scale(${sc})"><path d="M26 18H12v8c0 11 8 18 18 18M74 18h14v8c0 11-8 18-18 18" fill="none" stroke="${f}" stroke-width="7" stroke-linecap="round"/><path d="M24 8h52v26c0 16-12 30-26 30S24 50 24 34Z" fill="${f}"/><path d="M44 62h12v14H44Z" fill="${f}"/><path d="M30 80h40a4 4 0 0 1 4 4v8H26v-8a4 4 0 0 1 4-4Z" fill="${f}"/><path d="M36 16v16c0 6 3 11 8 14" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="4" stroke-linecap="round"/></g>`;
@@ -4380,26 +4420,26 @@ function bestSet(x) {
 // what was done, with each exercise's picture (your photo, or its drawing), its sets and best set
 function cardExercises(st) {
   const c = cardCtx('exercises', T('The exercises')), list = st.w.ex.filter(x => x.sets.some(s => s.done && s.t !== 'W')), n = list.length;
-  // bigger tiles when there are fewer: one column of two, two by two, or two by three
-  const prIds = new Set(st.prs.map(p => p.exId)), cols = n <= 2 ? 1 : 2, x0 = 22, y0 = 92, gx = 16, gy = 12;
-  const tw = cols === 1 ? 316 : 150, th = n <= 4 ? 150 : 94, ph = th - 40;
+  // one row each: the movement, its name and the best set
+  const shown = list.slice(0, 6), prIds = new Set(st.prs.map(p => p.exId)), x0 = 22, tw = 316, gap = 8, room = n > 6 ? 304 : 322;
+  const th = Math.min(112, (room - gap * (shown.length - 1)) / shown.length), pw = Math.min(136, th * 4 / 3 + 8), y0 = 92 + (room - (th + gap) * shown.length + gap) / 2, big = th > 70;
   let h = ctext(c, 180, 46, TN(n, '{n} exercise', '{n} exercises').toLocaleUpperCase(LOC), { size: 11.5, weight: 800, fill: c.accent, ls: 1.6, max: 300 });
   h += ctext(c, 180, 76, st.w.name, { size: 22, weight: 800, max: 312 });
   let defs = '';
-  list.slice(0, 6).forEach((x, i) => {
-    const ex = getEx(x.exId), col = i % cols, row = Math.floor(i / cols), tx = cx_(c, x0 + col * (tw + gx), tw), ty = y0 + row * (th + gy), clip = `${c.id}c${i}`;
-    const pic = photos.get(x.exId) || '';
+  shown.forEach((x, i) => {
+    const ex = getEx(x.exId), ty = y0 + i * (th + gap), px = cx_(c, x0, pw), clip = `${c.id}c${i}`, own = photos.get(x.exId) || '', art = own ? null : artOf(x.exId), pr = prIds.has(x.exId);
     const sets = x.sets.filter(s => s.done && s.t !== 'W'), best = bestSet(x);
-    defs += `<clipPath id="${clip}"><rect x="${tx}" y="${ty}" width="${tw}" height="${th}" rx="14"/></clipPath>`;
-    h += `<g clip-path="url(#${clip})"><rect x="${tx}" y="${ty}" width="${tw}" height="${th}" fill="${c.bg2}"/><rect x="${tx}" y="${ty}" width="${tw}" height="${ph}" fill="${pic ? '#EEF1F6' : c.bg1}"/>`;
-    // the body with this exercise's muscles, or your own photo when there is one
-    const fh = ph - 6, fb = cardBody(c, BACK_VIEW.has(ex.m) ? 'back' : 'front', bodyHeat([[ex.m, 4], ...ex.sec.map(m => [m, 2])]), tx + tw / 2 - fh / 2, ty + 3, fh, CROPS[figSex()][thumbCrop(ex)]);
-    h += pic ? `<g data-fb="${i}" display="none"><rect x="${tx}" y="${ty}" width="${tw}" height="${ph}" fill="${c.bg1}"/>${fb}</g><image data-i="${i}" href="${esc(pic)}" x="${tx + 4}" y="${ty + 3}" width="${tw - 8}" height="${ph - 6}" preserveAspectRatio="xMidYMid slice"/>` : fb;
+    defs += `<clipPath id="${clip}"><rect x="${px}" y="${ty}" width="${pw}" height="${th}" rx="14"/></clipPath>`;
+    h += `<rect x="${x0}" y="${ty}" width="${tw}" height="${th}" rx="14" fill="#FFFFFF" fill-opacity=".055"/><g clip-path="url(#${clip})"><rect x="${px}" y="${ty}" width="${pw}" height="${th}" fill="#FFFFFF" fill-opacity=".045"/>`;
+    // your own photo, him doing it, or the whole body from both sides with this exercise's muscles lit
+    const fh = th - 10, bw = fh * BD.w / BD.h, heat = bodyHeat([[ex.m, 4], ...ex.sec.map(m => [m, 2])]), fb = ['front', 'back'].map((v, k) => cardBody(c, v, heat, px + pw / 2 + (k - 1) * bw, ty + 5, fh)).join('');
+    const pic = own || (art ? art[1] : '');
+    h += pic ? `<g data-fb="${i}" display="none">${fb}</g><image data-i="${i}" href="${esc(pic)}" x="${px + (own ? 0 : 4)}" y="${ty + (own ? 0 : 2)}" width="${pw - (own ? 0 : 8)}" height="${th - (own ? 0 : 4)}" preserveAspectRatio="xMidYMid ${own ? 'slice' : 'meet'}"/>` : fb;
     h += `</g>`;
-    if (prIds.has(x.exId)) h += `<circle cx="${tx + (c.rtl ? 14 : tw - 14)}" cy="${ty + 14}" r="11" fill="${c.gold[1]}"/>${TROPHY('#1B1000', tx + (c.rtl ? 14 : tw - 14) - 7, ty + 7, 0.14)}`;
-    const textX = (c.rtl ? CARD_W - tx - tw : tx) + 10;
-    h += ctext(c, textX, ty + ph + 17, ex.name, { size: 12, weight: 700, anchor: 'start', max: tw - 20 });
-    h += ctext(c, textX, ty + ph + 32, `${TN(sets.length, '{n} set', '{n} sets')}${best ? ` · ${fmtSet(x, best, null, false)}` : ''}`, { size: 10.5, weight: 600, fill: c.ink2, anchor: 'start', max: tw - 20 });
+    const textX = x0 + pw + 12, max = tw - pw - 24 - (pr ? 26 : 0), mid = ty + th / 2;
+    h += ctext(c, textX, mid - (big ? 3 : 2), ex.name, { size: big ? 15 : 13.5, weight: 700, anchor: 'start', max });
+    h += ctext(c, textX, mid + (big ? 16 : 14), `${TN(sets.length, '{n} set', '{n} sets')}${best ? ` · ${fmtSet(x, best, null, false)}` : ''}`, { size: big ? 12.5 : 11.5, weight: 600, fill: c.ink2, anchor: 'start', max });
+    if (pr) h += `<circle cx="${cx_(c, x0 + tw - 22, 0)}" cy="${mid}" r="12" fill="${c.gold[1]}"/>${TROPHY('#1B1000', cx_(c, x0 + tw - 22, 0) - 7.5, mid - 7.5, 0.15)}`;
   });
   if (n > 6) h += ctext(c, 180, 414, T('+{n} more', { n: n - 6 }), { size: 12, weight: 700, fill: c.ink2 });
   return { k: c.k, label: c.label, bg: c.bg1, svg: cardFrame(c, h, defs) };
@@ -4685,33 +4725,32 @@ function finishScreen(id, mode = 'new') {
   setTimeout(() => prep(0), 1200);
   const still = calm(), fin = $('.fin', el), stage = $('.fin-stage', el);
   if (fresh) {
-    const cols = fxColors(mood === 'done' ? 'party' : 'gold'), shells = mood === 'milestone' ? 5 : mood === 'pr' ? 3 : 2;
+    const cols = fxColors(mood === 'done' ? 'party' : 'gold'), shells = mood === 'milestone' ? 3 : mood === 'pr' ? 2 : 0;
     const at = (ms, fn) => setTimeout(() => { if (el.isConnected && !el.classList.contains('out')) fn(); }, still ? 0 : ms);
     let until = Infinity;
-    // he locks the pose: the flash, confetti, the fanfare and a stronger tap; then the words and the cards, two cannons
-    // from the bottom corners, and fireworks, more of them for a record or a milestone
+    // he locks the pose: the flash, confetti from both sides, the fanfare and a stronger tap; then the words and the
+    // cards, and fireworks for a record or a milestone
+    F.up = () => fin.classList.add('up');
     F.hit = () => {
       if (fin.classList.contains('hit')) return;
       F.done = true; until = performance.now() + 1500;
       fin.classList.add('hit');
-      const r = stage.getBoundingClientRect();
-      confetti(r.left + r.width / 2, r.top + r.height * 0.45, { n: 150, colors: cols, power: 1.2 });
       if (F.live && B3.E) B3.E.flex(1.5);
       fanfare(true);
       hapticBurst();
-      at(1100, () => {
-        confetti(0, innerHeight * 0.8, { n: 70, colors: cols, angle: -Math.PI / 3, spread: 0.7, power: 1.6 });
-        confetti(innerWidth, innerHeight * 0.8, { n: 70, colors: cols, angle: -Math.PI * 2 / 3, spread: 0.7, power: 1.6 });
-      });
-      for (let i = 0; i < shells; i++) at(1500 + i * 560, () => firework(fin.getBoundingClientRect(), cols, i % 2 ? 1 : -1));
+      // from the sides, so neither he nor the words are ever covered
+      const top = stage.getBoundingClientRect().bottom, n = mood === 'done' ? 34 : 52;
+      confetti(0, top, { n, colors: cols, angle: -Math.PI * 0.36, spread: 0.5, power: 1.35 });
+      confetti(innerWidth, top, { n, colors: cols, angle: -Math.PI * 0.64, spread: 0.5, power: 1.35 });
+      for (let i = 0; i < shells; i++) at(900 + i * 620, () => firework(stage.getBoundingClientRect(), cols, i % 2 ? 1 : -1));
       countUp($('.fin-card[data-i="' + (cards[0].k === 'milestone' ? 1 : 0) + '"]', el), 700);
       setTimeout(seen, still ? 0 : 900);
-      if (F.live && !ui.finTip) { ui.finTip = true; at(1700, () => { if (B3.at === stage) b3Say(stage, T('Tap for the next pose')); }); }
+      if (F.live && !ui.finTip) { ui.finTip = true; at(1700, () => { if (B3.at === stage && !F.tapped) b3Say(stage, T('Tap for the next pose')); }); }
     };
     finShowtime(F, at);
     // it waits for him only when he's ready to go; whatever happens, the words and the cards come
     const live = !still && b3Can() && B3.st === 'ready';
-    at(live ? 5200 : 750, () => { if (F.live) F.skip(); else F.hit(); });
+    at(live ? 4000 : 650, () => { if (F.live) F.skip(); else F.hit(); });
     // a tap while it plays (not on a button) skips to the end of it
     if (!still) fin.addEventListener('pointerdown', e => {
       if (performance.now() > until || e.target.closest('button, textarea')) return;
@@ -4874,7 +4913,7 @@ function renderWorkout(resetScroll) {
   const w = A();
   if (!w || ui.woHidden) {
     if (woFx && woFx.kind === 'rise') woFxEnd();
-    const leaving = !el.hidden && !woFx && canMove();
+    const leaving = !el.hidden && !woFx && canMove() && !ui.woQuiet;
     document.body.classList.remove('wo-open'); woLock(false);
     ui.kp = null; renderKeypad();
     renderMini(); renderRest();
@@ -4980,7 +5019,7 @@ function navTo(i, smooth) {
   for (const b of nav.querySelectorAll('.nav-ex[data-i]')) b.classList.toggle('cur', +b.dataset.i === i);
   const b = nav.querySelector(`.nav-ex[data-i="${i}"]`);
   // centred by how far it is from the middle, which works the same reading left to right or right to left
-  if (b) { const nr = nav.getBoundingClientRect(), br = b.getBoundingClientRect(); nav.scrollBy({ left: br.left + br.width / 2 - (nr.left + nr.width / 2), behavior: smooth ? 'smooth' : 'auto' }); }
+  if (b) { const nr = nav.getBoundingClientRect(), br = b.getBoundingClientRect(); nav.scrollTo({ left: nav.scrollLeft + br.left + br.width / 2 - (nr.left + nr.width / 2), behavior: smooth ? 'smooth' : 'auto' }); }
 }
 // list layout: the exercise you're looking at becomes the current one, so closing and reopening the app comes back to it
 let curRaf = 0;
@@ -5174,7 +5213,7 @@ function exHero(exId, i) {
   const inner = photo ? `<img class="own" src="${photo}" alt="${T('Your photo of {name}', { name: esc(ex.name) })}">`
     : art ? `<span class="hero-pic${mv ? '' : ' two'}"${mv ? ' data-mv="pic"' : ''}>${artFrames(exId, art, ex.name)}</span>`
     : heroMaps(ex);
-  return `<button class="exc-hero ${photo ? 'photo' : art ? 'art' : 'maps'}"${live ? ` data-b3="hero" data-ex="${esc(exId)}"` : ''} data-a="exInfo" data-e="${i}" data-callout="TGT:${esc(MUSCLES[ex.m].toUpperCase())} // ${esc(EQUIP[ex.eq].toUpperCase())}" aria-label="${T('How to do {name}', { name: esc(ex.name) })}">${inner}${note ? `<span class="hero-note">${T('Shown: {name}', { name: esc(note) })}</span>` : ''}${scoreOf(exId) != null ? `<span class="hero-tag">${icon('flask', 'inline')} ${T('Est. {score}/10 · how it works', { score: scoreOf(exId) })}</span>` : art ? `<span class="hero-tag">${T('How to')}</span>` : ''}</button>`;
+  return `<button class="exc-hero ${photo ? 'photo' : art ? 'art' : 'maps'}"${live ? ` data-b3="hero" data-ex="${esc(exId)}"` : ''} data-a="exInfo" data-e="${i}" data-callout="TGT:${esc(MUSCLES[ex.m].toUpperCase())} // ${esc(EQUIP[ex.eq].toUpperCase())}" aria-label="${T('How to do {name}', { name: esc(ex.name) })}">${inner}<span class="hero-lb">${note ? `<span class="hero-note">${T('Shown: {name}', { name: esc(note) })}</span>` : ''}${scoreOf(exId) != null ? `<span class="hero-tag">${icon('flask', 'inline')} ${note ? T('Est. {score}/10', { score: scoreOf(exId) }) : T('Est. {score}/10 · how it works', { score: scoreOf(exId) })}</span>` : art ? `<span class="hero-tag">${T('How to')}</span>` : ''}</span></button>`;
 }
 // the part of the body the exercise works, front and back, big
 const heroMaps = ex => `<span class="hero-maps">${figure('front', ex, thumbCrop(ex), true)}${figure('back', ex, thumbCrop(ex), true)}</span>`;
@@ -5390,15 +5429,22 @@ function effPicker(i, j, s, j2, s2) {
   if (s2 == null) return `<div class="eff-pick">${head}${chips(j, s, '')}</div>`;
   return `<div class="eff-pick sides">${head}${[[j, s], [j2, s2]].map(([jj, o]) => `<div class="eff-side"><b class="side-${o.side}">${sideName(o.side)}</b>${chips(jj, o, ' data-one="1"')}</div>`).join('')}</div>`;
 }
+// the next exercise with sets left: further on, or else one you skipped. None when everything's done
 function nextExIndex(w, i) {
-  for (let n = i + 1; n < w.ex.length; n++) if (!exComplete(w.ex[n])) return n;
-  return i + 1 < w.ex.length ? i + 1 : null;
+  for (let d = 1; d < w.ex.length; d++) { const n = (i + d) % w.ex.length; if (!exComplete(w.ex[n])) return n; }
+  return null;
+}
+// after the last set of a planned workout there's nothing left to rest for (without a plan, more sets may be coming)
+function restAfter(w, sec, next) {
+  if (!w.tplId || w.ex.some(x => !exComplete(x))) startRest(sec, next);
+  else if (state.rest) { state.rest = null; renderRest(); }
 }
 function woGo(i, smooth) {
   const w = A();
   if (!w || i < 0 || i >= w.ex.length) return;
   const back = i < w.cur;
   w.cur = i;
+  toastHide(); // it was about the exercise you just left
   ui.effOpen = null;
   ui.kp = null;
   ui.delMode = null;
@@ -5497,12 +5543,12 @@ function toggleSet(i, j, viaPad) {
     groupDone = next == null && exComplete(x);
     if (next == null || wrapped) {
       const after = next != null ? next : groupDone ? nextExIndex(w, i) : i;
-      if (!editing && state.settings.autoRest) startRest(x.rest || state.settings.rest, after != null ? getEx(w.ex[after].exId).name : '');
+      if (!editing && state.settings.autoRest) restAfter(w, x.rest || state.settings.rest, after != null ? getEx(w.ex[after].exId).name : '');
     }
   } else if (!editing && state.settings.autoRest) {
     const remaining = x.sets.some(o => !o.done);
     const nxt = nextExIndex(w, i);
-    startRest(x.rest || state.settings.rest, remaining ? nextSetText(w, x) : nxt != null ? getEx(w.ex[nxt].exId).name : '');
+    restAfter(w, x.rest || state.settings.rest, remaining ? nextSetText(w, x) : nxt != null ? getEx(w.ex[nxt].exId).name : '');
   }
   save();
   if (jumpTo != null && state.settings.view === 'focus') {
@@ -6071,8 +6117,8 @@ function markKpCell(scroll) {
     // where the pad's top will be once it has slid in (the first tap finds it still on its way up)
     const kr = kp.getBoundingClientRect(), tr = (getComputedStyle(kp).translate || '').split(' ')[1] || '0';
     const r = c.getBoundingClientRect(), top = kr.top - (tr.endsWith('%') ? parseFloat(tr) / 100 * kr.height : parseFloat(tr) || 0), mtop = main.getBoundingClientRect().top;
-    if (r.bottom > top - 16) main.scrollBy({ top: r.bottom - top + 72, behavior: 'smooth' });
-    else if (r.top < mtop + 8) main.scrollBy({ top: r.top - mtop - 72, behavior: 'smooth' });
+    if (r.bottom > top - 16) main.scrollTo({ top: main.scrollTop + r.bottom - top + 72, behavior: 'smooth' });
+    else if (r.top < mtop + 8) main.scrollTo({ top: main.scrollTop + r.top - mtop - 72, behavior: 'smooth' });
   };
   requestAnimationFrame(() => {
     fit();
@@ -8418,14 +8464,16 @@ sheetHost.addEventListener('touchstart', ev => {
   sheetDrag = null;
   if (ev.touches.length !== 1 || matchMedia('(min-width: 760px)').matches) return;
   const panel = ev.target.closest('.sheet'), def = sheets[sheets.length - 1];
-  if (!panel || !def || def.el !== panel.parentElement || ev.target.closest('input,textarea,select,.chart,.sci-curve-box,.prof-pick,.ord-list')) return;
-  sheetDrag = { def, panel, back: $('.sheet-backdrop', def.el), body: ev.target.closest('.sheet-body'), x: ev.touches[0].clientX, y: ev.touches[0].clientY, on: false, dy: 0, v: 0, t: ev.timeStamp };
+  if (!panel || !def || def.el !== panel.parentElement || ev.target.closest('input,textarea,select,.chart,.sci-curve-box,.prof-pick,.ord-list,.r3-cv')) return;
+  sheetDrag = { def, panel, back: $('.sheet-backdrop', def.el), body: ev.target.closest('.sheet-body'), him: !!ev.target.closest('.b3-cv'), x: ev.touches[0].clientX, y: ev.touches[0].clientY, on: false, dy: 0, v: 0, t: ev.timeStamp };
 }, { passive: true });
 sheetHost.addEventListener('touchmove', ev => {
   const d = sheetDrag;
   if (!d) return;
   const dx = ev.touches[0].clientX - d.x, dy = ev.touches[0].clientY - d.y;
   if (!d.on) {
+    if (ev.defaultPrevented) { sheetDrag = null; return; }
+    if (d.him && Math.hypot(dx, dy) < 9) { if (dy > Math.abs(dx) && d.body.scrollTop <= 0 && ev.cancelable) ev.preventDefault(); return; }
     // decided on the first movement: a pull downwards with nothing above to scroll back to
     if (dy <= 0 || Math.abs(dx) > dy || (d.body && d.body.scrollTop > 0)) { sheetDrag = null; return; }
     d.on = true;

@@ -85,6 +85,8 @@ const pngSize = f => { const b = fs.readFileSync(f); return [b.readUInt32BE(16),
   for (let i = 0; i < 40 && !fw; i++) { await p.waitForTimeout(100); fw = await t.ev(`fxBits.filter(b => b.k).length`); }
   r.ok(fw > 0, 'then fireworks', fw);
   await p.waitForTimeout(1700);
+  const side = await p.evaluate(() => { const b = document.querySelector('.fin-body'); b.scrollLeft = 80; return b.scrollLeft; });
+  r.ok(side === 0, 'the end screen only scrolls up and down', side);
   const cardText = i => p.evaluate(i => document.querySelectorAll('.fin-card')[i].textContent.replace(/\s+/g, ' ').trim(), typeof i === 'number' ? i : CARDS.indexOf(i));
   const vol = 82.5 * 8 * 3 + 62.5 * 10 * 3, prevVol = 80 * 8 * 3 + 60 * 10 * 3;
   const c0 = await cardText(0);
@@ -95,12 +97,15 @@ const pngSize = f => { const b = fs.readFileSync(f); return [b.readUInt32BE(16),
   r.ok(/4-week streak!/.test(c2) && /trained 4 weeks in a row/.test(c2) && /1 workout this week/.test(c2), 'the streak card: weeks in a row and the workouts this week', c2);
   const c3 = await cardText('Against last time'), pct = Math.round((vol - prevVol) / prevVol * 100);
   r.ok(c3.includes(`+${pct}%`) && /more weight lifted than last time/.test(c3) && /Better than last time on 2 of 2 exercises/.test(c3) && /Biggest jump/.test(c3), `against last time: +${pct}% weight lifted, better on 2 of 2 exercises, the biggest jump`, c3);
-  const ce = await cardText('The exercises'), tiles = await p.evaluate(() => {
-    const c = [...document.querySelectorAll('.fin-card')][2];
-    return { pics: [...c.querySelectorAll('image[data-i]')].map(i => i.getAttribute('href')), standIns: [...c.querySelectorAll('svg.bd')].filter(b => !b.closest('[display="none"]')).length, trophies: (c.innerHTML.match(/<circle[^>]*r="11"/g) || []).length };
-  });
-  r.ok(/2 EXERCISES/.test(ce) && /Barbell Bench Press/.test(ce) && /3 sets · 82\.5 × 8/.test(ce) && /Seated Cable Row/.test(ce) && tiles.trophies === 2, 'the exercises card: each exercise with its sets and best set, a trophy on the ones with records', { ce, tiles });
-  r.ok(tiles.standIns === 2 && !tiles.pics.some(u => /^https:/.test(u)), 'a picture that can’t load (no internet here) shows the body with that exercise’s muscles instead', tiles);
+  const ce = await cardText('The exercises');
+  // what's in each row: a picture, or the body with that exercise's muscles
+  const rows = () => p.evaluate(() => { const c = [...document.querySelectorAll('.fin-card')][2]; return [...c.querySelectorAll('[data-fb]')].map(b => b.parentNode).map(g => { const pic = g.querySelector('image[data-i]'), fb = g.querySelector('[data-fb]'), a = g.getBoundingClientRect(); return { pic: pic ? pic.getAttribute('href') : null, body: fb.getAttribute('display') !== 'none' && fb.childElementCount > 0, inBox: a.width > 0 }; }); });
+  const tiles = await rows(), trophies = await p.evaluate(() => [...document.querySelectorAll('.fin-card')][2].querySelectorAll('circle[r="12"]').length);
+  r.ok(/2 EXERCISES/.test(ce) && /Barbell Bench Press/.test(ce) && /3 sets · 82\.5 × 8/.test(ce) && /Seated Cable Row/.test(ce) && trophies === 2, 'the exercises card: each exercise with its sets and best set, a trophy on the ones with records', { ce, trophies });
+  r.ok(tiles.length === 2 && tiles.every(x => /^art\/m\/[a-z-]+-1\.webp$/.test(x.pic || '') && !x.body), 'each with a whole picture of him doing it, not a crop', tiles);
+  await p.evaluate(() => [...document.querySelectorAll('.fin-card')][2].querySelector('image[data-i="0"]').setAttribute('href', 'art/m/missing.webp'));
+  const broken = await waitFor(async () => { const x = await rows(); return x[0].body && x; });
+  r.ok(broken && !broken[0].pic && broken[1].pic && !broken[1].body, 'a picture that can’t load shows the body with that exercise’s muscles instead', broken || await rows());
   const cm = await cardText('Muscles worked'), cg = await cardText('Getting stronger');
   r.ok(/MUSCLES WORKED/.test(cm) && /muscle groups/.test(cm) && /fewer sets/.test(cm) && /Chest/.test(cm) && await p.evaluate(() => { const c = [...document.querySelectorAll('.fin-card')][3]; return c.querySelectorAll('svg.bd').length === 2 && c.querySelectorAll('svg.bd clipPath path').length >= 2 && [...c.querySelectorAll('svg.bd image')].every(i => /art\/body\/man-(front|back)-(dark|lit)\.webp$/.test(i.getAttribute('href'))); }), 'the muscles card: the body front and back, with the muscles worked and how many sets', cm);
   r.ok(/GETTING STRONGER/.test(cg) && /Barbell Bench Press/.test(cg) && /\+3\.2 kg since/.test(cg) && /Seated Cable Row/.test(cg), 'getting stronger: a chart of each lift’s best set over the last sessions, with the gain', cg);

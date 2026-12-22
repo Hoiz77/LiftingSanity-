@@ -117,8 +117,7 @@
 [data-style="y2k"] .list-card { --win: "LIST.DAT"; }
 [data-style="y2k"] .exc-hero { margin-top: -20px; }
 [data-style="y2k"] .exc { overflow: visible; }
-[data-style="y2k"] .exc-hero, [data-style="y2k"] .strip { margin-top: 0; }
-[data-style="y2k"] .upnext .strip { margin: 0; }
+[data-style="y2k"] .exc-hero { margin-top: 0; }
 [data-style="y2k"] .sheet { padding-top: 22px; }
 [data-style="y2k"] .sheet::before { content: "SYSTEM ─ " attr(aria-label); display: block; position: absolute; left: 0; right: 0; top: 0; width: auto; height: 20px; margin: 0; padding: 0 8px; background: var(--titlebar); color: #fff; font: 700 calc(10px * var(--fs, 1))/20px var(--pixel); letter-spacing: .1em; }
 
