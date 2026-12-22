@@ -131,6 +131,7 @@ const pngSize = f => { const b = fs.readFileSync(f); return [b.readUInt32BE(16),
   const swapped = await t.ev(`inlineArt('<svg><g data-fb="0" display="none"><rect/></g><image data-i="0" href="https://raw.githubusercontent.com/none.webp" x="0"/></svg>')`);
   r.ok(/<g data-fb="0">/.test(swapped) && /<image data-i="0" display="none"/.test(swapped), 'for sharing, a picture that can’t be fetched is swapped for its stand-in', swapped);
   // the note and saving
+  await t.inSheet('[data-a="feel"][data-v="4"]', 250);
   await t.inSheet('[data-a="wnoteChip"]', 200);
   const note = await t.ev('state.workouts[state.workouts.length - 1].note');
   await t.inSheet('.fin-foot [data-a="sheetClose"]', 700);

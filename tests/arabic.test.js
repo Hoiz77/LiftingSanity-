@@ -61,7 +61,7 @@ const ENGLISH = (names) => {
   for (let y = 0; y < 5; y++) { left.push(...await scan('plan review')); await p.evaluate(() => { const b = [...document.querySelectorAll('#sheets .sheet-wrap.in')].pop().querySelector('.sheet-body'); b.scrollTop += 600; }); }
   await p.keyboard.press('Escape'); await p.waitForTimeout(500);
   // a ready-made plan's page, in its machine version, and the switch between versions on your split
-  await t.ev(`ui.planF = { days: 0, level: '' }; render();`);
+  await t.ev(`ui.planF = { days: 0, level: '' }; ui.plansOpen = true; render();`);
   await t.click('[data-a="planOpen"][data-id="ap"]', 800); await t.inSheet('[data-a="ver"][data-v="machine"]', 400);
   for (let y = 0; y < 6; y++) { left.push(...await scan('plan page')); await p.evaluate(() => { const b = [...document.querySelectorAll('#sheets .sheet-wrap.in')].pop().querySelector('.sheet-body'); b.scrollTop += 600; }); }
   await t.inSheet('[data-a="use"]', 900);

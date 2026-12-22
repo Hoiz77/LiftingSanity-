@@ -600,7 +600,7 @@ function pickPhoto(exId) {
 
 const KEY = 'liftingsanity:data:v1';
 // shown at the bottom of Settings; goes up with the offline cache in sw.js (a test checks they match)
-const APP_VERSION = 57;
+const APP_VERSION = 58;
 let state;
 let storageOK = true;
 // set when saved data couldn't be read or set aside: the app then never writes over it
@@ -659,7 +659,8 @@ function migrate(s) {
     w.ex = Array.isArray(w.ex) ? w.ex.filter(x => x && typeof x === 'object' && x.exId) : [];
     for (const x of w.ex) x.sets = Array.isArray(x.sets) ? x.sets.filter(o => o && typeof o === 'object') : [];
   };
-  for (const w of s.workouts) { mend(w); if (!Array.isArray(w.prs)) w.prs = []; w.start = +w.start || 0; }
+  for (const w of s.workouts) { mend(w); if (!Array.isArray(w.prs)) w.prs = []; w.start = +w.start || 0; if (w.feel != null && ![1, 2, 3, 4, 5].includes(w.feel)) delete w.feel; }
+  if (s.settings.name != null) s.settings.name = String(s.settings.name).trim().slice(0, 24);
   for (const t of s.templates) mend(t);
   if (s.active && typeof s.active === 'object') { mend(s.active); s.active.start = +s.active.start || Date.now(); } else s.active = null;
   for (const sp of s.splits) {
@@ -834,7 +835,7 @@ function scienceHTML(exId) {
     ${a.profWhy && a.profWhy.length ? `<p class="prof-why">${icon('info', 'inline')}${T('Your machine’s profile: {why}.', { why: a.profWhy.map(x => esc(T(x))).join('; ') })}</p>` : ''}
     ${a.eqWhy ? `<p class="prof-why">${icon('info', 'inline')}${esc(T(a.eqWhy))}</p>` : ''}
     ${a.scoreWhy ? `<p class="prof-why">${icon('flask', 'inline')}${esc(T(a.scoreWhy))}</p>` : ''}
-    <div class="sci-sure"><b>${icon('info', 'inline')}${T('How sure is this?')}</b>
+    <div class="sci-sure"><b>${icon('info', 'inline')} ${T('How sure is this?')}</b>
       <p>${a.evidence.length ? T('There are studies on this kind of exercise, below. Where they compared exercises directly, they count for more than this score.') : T('No study has compared this kind of exercise directly, so the score is a rule of thumb from its mechanics: a reasoned estimate, not a measured result.')}</p>
       <p>${T('What it can’t see: how the exercise feels on your joints, your technique and range of motion, how close to failure you take your sets (which matters more than the choice of exercise), whether you can keep adding weight or reps, and the rest of your program.')}</p></div>` : a.unrated ? `<div class="sci-sure"><b>${icon('info', 'inline')}${T('Not rated for growth')}</b><p>${esc(T(a.unrated))}</p></div>` : ''}
     ${a.fibers ? `<p class="sci-p"><b>${T('Fibers.')}</b> ${esc(T(a.fibers))}</p>` : ''}
@@ -1346,7 +1347,9 @@ function lastPerf(exId, before, excludeId) {
   }
   return null;
 }
-function sessionNumber(w) { return sessionNums && sessionNums.has(w) ? sessionNums.get(w) : state.workouts.indexOf(w) + 1; }
+// samples are numbered apart, so your first workout is number 1 whether or not they're loaded
+function sessionNumber(w) { return sessionNums && sessionNums.has(w) ? sessionNums.get(w) : state.workouts.filter(o => !!o.demo === !!w.demo).indexOf(w) + 1; }
+const nextSession = () => mine(state.workouts).length + 1;
 function muscleSets(ws) {
   const m = {};
   for (const w of ws) for (const x of w.ex) {
@@ -1845,7 +1848,7 @@ function renderHud() {
   if (!el) return;
   const sp = state.splits.find(x => x.id === state.activeSplit), st = sp ? splitToday(sp) : null;
   const next = st && sp.days[st.idx] && !isRest(sp.days[st.idx]) ? (tplById(sp.days[st.idx]) || {}).name : 'REST';
-  const log = [`sessions_logged: ${state.workouts.length}`, `streak: ${streakWeeks()}wk`, `next: ${(next || '').toUpperCase()}`, `library: ${LIB.length} entries`, `cache: ok`, `rest_timer: ${state.rest ? 'running' : 'idle'}`, `block: ${curBlock().name.toUpperCase()}`];
+  const log = [`sessions_logged: ${mine(state.workouts).length}`, `streak: ${streakWeeks()}wk`, `next: ${(next || '').toUpperCase()}`, `library: ${LIB.length} entries`, `cache: ok`, `rest_timer: ${state.rest ? 'running' : 'idle'}`, `block: ${curBlock().name.toUpperCase()}`];
   el.innerHTML = `<span>LS-OS v1.3</span><b>SYS:OK</b><span class="hud-jp">稼働中</span><span data-hud="t"></span><span class="hud-w" data-hud="w"></span><span class="hud-log"><span>${log.map(esc).map(x => '&gt; ' + x).join('&nbsp;&nbsp;&nbsp;')}</span></span>`;
   tickHud();
 }
@@ -2336,7 +2339,7 @@ function guideFlow(home, done, exit) {
     gUse: (b, def) => finishSetup(def, b.dataset.id, b.dataset.v),
     gSee: (b, def) => planSheet(b.dataset.id, { version: b.dataset.v, onUse: (p, v, d2) => { closeSheet(d2); finishSetup(def, p.id, v); } }),
     gOwn: (b, def) => { g.a.learn = g.a.learn === 'tour' ? 'self' : g.a.learn; finishSetup(def, null); splitEditor(null); },
-    gAll: (b, def) => { state.profile = Object.assign({}, g.a, { at: Date.now() }); ui.planF = null; save(); done(def); go_('train'); setTimeout(() => { const el = $('#plans'); if (el) el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' }); }, 400); },
+    gAll: (b, def) => { state.profile = Object.assign({}, g.a, { at: Date.now() }); ui.planF = null; save(); done(def); go_('train'); setTimeout(showPlans, 400); },
     gTour: (b, def) => show(def, 'tour', { card: 0 }),
     gNext: (b, def) => show(def, 'tour', { card: Math.min(g.card + 1, GUIDE_TOUR().length - 1) }),
     gPrev: (b, def) => show(def, 'tour', { card: Math.max(0, g.card - 1) }),
@@ -2646,25 +2649,122 @@ function sparkline(vals) {
   return `<svg class="spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join('')}"/><circle cx="${last[0]}" cy="${last[1]}" r="2.6"/></svg>`;
 }
 
+/* ============================== The voice, the bar and how it felt ============================== */
+
+// what the app calls you, if you told it (kept on this device)
+const myName = () => String(state.settings.name || '').trim();
+function greeting() {
+  const h = new Date().getHours(), n = myName(), part = h >= 4 && h < 12 ? 0 : h >= 12 && h < 17 ? 1 : 2;
+  return n ? [T('Good morning, {name}', { name: n }), T('Good afternoon, {name}', { name: n }), T('Good evening, {name}', { name: n })][part] : [T('Good morning'), T('Good afternoon'), T('Good evening')][part];
+}
+// one line under it, from your own history: what's going up, what you did last time, where the week stands. The same
+// line all day, another one tomorrow; every number in it is one the app can show you
+let voiceMemo = ['', ''];
+function voiceLine() {
+  const own = mine(state.workouts), last = own[own.length - 1], sp = activeSplit();
+  const key = [own.length, last && last.id, last && last.end, last && (last.prs || []).length, last && last.feel, dayStart(Date.now()), state.activeSplit, sp && sp.pos, sp && sp.days.length, state.active && state.active.id, curBlock().id, state.settings.unit].join('|');
+  if (voiceMemo[0] !== key) voiceMemo = [key, voicePick(own, last, sp)];
+  return voiceMemo[1];
+}
+function voicePick(own, last, sp) {
+  const today = dayStart(Date.now()), st = sp && splitDays(sp).length ? splitToday(sp) : null;
+  if (state.active && state.active.mode !== 'edit') return T('Your workout is still open, right where you left it.');
+  if (!last) return st ? T('Your first workout is ready when you are.') : T('Every strong lifter started with an empty bar.');
+  const gap = Math.round((today - dayStart(last.start)) / DAY), prs = new Set((last.prs || []).map(p => p.exId)).size, name = id => getEx(id).name;
+  if (gap <= 0) return prs ? TN(prs, 'Done for today, with a new best on {n} lift. Eat well, sleep well.', 'Done for today, with new bests on {n} lifts. Eat well, sleep well.')
+    : last.feel >= 4 ? T('Done for today, and it felt good. The rest of the day is yours.') : T('Done for today. Eat well, sleep well.');
+  if (gap >= 10) return T('Good to have you back. It’s been {n} days: start a little lighter, it comes back quickly.', { n: gap });
+  const pick = pool => pool[Math.floor(today / DAY) % pool.length];
+  if (st && st.state === 'rest') {
+    const ms = muscleSets([last]).slice(0, 2).map(m => MUSCLES[m[0]].toLocaleLowerCase(LOC));
+    return pick([T('Rest day. The work is done; now let it sink in.'), ...(ms.length > 1 ? [T('Rest day. Your {a} and {b} are recovering from {when}.', { a: ms[0], b: ms[1], when: gap === 1 ? T('yesterday') : dfmt(last.start, { weekday: 'long' }) })] : []), T('Rest day. A walk, a good meal, an early night.')]);
+  }
+  const next = own.length + 1, pool = [];
+  if (next > 1 && COUNT_MARKS.includes(next)) return T('Today is workout number {n}. Make it a good one.', { n: next });
+  const goal = weekGoal(), wk = own.filter(w => w.start >= weekStart(Date.now())).length;
+  if (goal > 1 && wk === goal - 1) pool.push(T('One more workout and this week’s bar is full.'));
+  // the lift that has gone up the most in this block, once there are two weeks to look back on
+  const [from] = blockRange(curBlock()), first = own.find(w => w.start >= from);
+  if (first && Date.now() - first.start > 14 * DAY) for (const g of blockGains(curBlock()).slice(0, 3)) pool.push(T('Your {name} is up {d} since {date} (est. 1RM).', { name: name(g.id), d: fmtMetric('e1rm', g.best - g.first, 'wr'), date: fmtShort(g.at) }));
+  if (prs) pool.push(T('Last time you beat your best on {name}. Build on it.', { name: name(last.prs[0].exId) }));
+  const wks = streakWeeks();
+  if (wks >= 3) pool.push(TN(wks, '{n} week in a row. That’s a habit now.', '{n} weeks in a row. That’s a habit now.'));
+  if (last.feel === 5) pool.push(T('You left your last workout feeling great.'));
+  if (last.feel && last.feel <= 2) pool.push(T('Last time was a hard one. Today is a new day.'));
+  // around this day a year ago
+  const old = own.find(w => Math.abs(w.start - (today - 365 * DAY)) < 4 * DAY), ox = old && old.ex.find(x => getEx(x.exId).k === 'wr' && bestSet(x));
+  if (ox) pool.push(T('This week a year ago: {name}, {set}.', { name: name(ox.exId), set: fmtSet(ox, bestSet(ox), 'wr', false) }));
+  if (!pool.length) pool.push(T('Last time: {name}, {when}. Pick up where you left off.', { name: last.name, when: relDay(last.start) }));
+  return pick(pool);
+}
+
+// the week as a barbell: every workout slides a plate onto each side, dashed outlines are the ones still to load, and
+// once the week's goal is met the collars go on. Plates in gym colours: red, blue, yellow, green, white
+const PLATES = [['red', 14, 62], ['blue', 13, 62], ['yellow', 12, 62], ['green', 11, 54], ['white', 10, 44], ['red', 9, 36], ['blue', 8, 30]];
+function weekBarbell(done, goal, fresh) {
+  const n = Math.min(PLATES.length, Math.max(done, goal)), on = Math.min(done, PLATES.length), hit = goal > 0 && done >= goal, cy = 36;
+  let L = '', R = '', off = 2;
+  for (let i = 0; i < n; i++) {
+    const [c, w, h] = PLATES[i], y = cy - h / 2, isOn = i < on, cls = isOn ? `pl${fresh && i === on - 1 ? ' new' : ''}` : 'pl ghost';
+    const plate = x => isOn ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3.2" fill="var(--plate-${c})"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3.2" fill="url(#wbP)"/><rect x="${x + 1.4}" y="${y + 3}" width="1.3" height="${h - 6}" rx=".6" fill="#fff" opacity=".45"/><rect x="${x + w - 2.6}" y="${y + 3}" width="1.3" height="${h - 6}" rx=".6" fill="#000" opacity=".28"/>`
+      : `<rect x="${x + .7}" y="${y + .7}" width="${w - 1.4}" height="${h - 1.4}" rx="3"/>`;
+    L += `<g class="${cls} l">${plate(112 - off - w)}</g>`;
+    R += `<g class="${cls} r">${plate(228 + off)}</g>`;
+    off += w + 1.5;
+  }
+  const collar = x => `<g class="clip"><rect x="${x}" y="${cy - 10}" width="9" height="20" rx="2.4" fill="var(--gold)"/><rect x="${x}" y="${cy - 10}" width="9" height="20" rx="2.4" fill="url(#wbP)"/><rect x="${x + 3}" y="${cy - 15}" width="3" height="7" rx="1.5" fill="var(--gold)"/></g>`;
+  const rod = (x, w, h, r) => `<rect x="${x}" y="${cy - h / 2}" width="${w}" height="${h}" rx="${r}" fill="url(#wbS)"/>`;
+  return `<svg class="barbell${hit ? ' hit' : ''}${fresh ? ' lands' : ''}" viewBox="0 0 340 74" aria-hidden="true"><defs>
+    <linearGradient id="wbS" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6d727a"/><stop offset=".28" stop-color="#f1f3f6"/><stop offset=".55" stop-color="#a7adb5"/><stop offset="1" stop-color="#4b4f56"/></linearGradient>
+    <linearGradient id="wbP" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".34"/><stop offset=".16" stop-color="#fff" stop-opacity=".42"/><stop offset=".34" stop-color="#fff" stop-opacity=".06"/><stop offset=".62" stop-color="#000" stop-opacity=".04"/><stop offset="1" stop-color="#000" stop-opacity=".5"/></linearGradient>
+    <pattern id="wbK" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0H3M0 0V3" stroke="#23262b" stroke-width=".7" opacity=".55"/></pattern></defs>
+    <ellipse class="floor" cx="170" cy="70" rx="${Math.round(64 + off)}" ry="3"/>
+    <g class="bar">${rod(14, 98, 10, 3)}${rod(228, 98, 10, 3)}${rod(116, 108, 6.4, 2)}<rect x="128" y="${cy - 3.2}" width="32" height="6.4" fill="url(#wbK)"/><rect x="180" y="${cy - 3.2}" width="32" height="6.4" fill="url(#wbK)"/>${rod(111, 6, 18, 2)}${rod(223, 6, 18, 2)}${L}${R}${hit ? collar(112 - off - 9) + collar(228 + off) : ''}</g></svg>`;
+}
+
+// how a workout felt, one to five: small enamel faces
+const FEELS = () => [[1, T('Drained')], [2, TC('Tired', 'feel')], [3, T('Okay')], [4, T('Good')], [5, T('Great')]];
+const FEEL_COL = { 1: ['#B7A9F2', '#6A58C2'], 2: ['#9CC6FF', '#3B78D6'], 3: ['#9BE8DC', '#2C9E92'], 4: ['#CDEB97', '#6FA52E'], 5: ['#FFE08A', '#F29A17'] };
+const FEEL_FACE = {
+  1: '<path d="M9 15.8l4.6-1.8M23 15.8l-4.6-1.8"/><path d="M12.4 22.4c1.8-1.8 5.4-1.8 7.2 0"/>',
+  2: '<path d="M9.6 14.6h4.6M17.8 14.6h4.6"/><path d="M12.4 21.8c2.2-1 5-1 7.2 0"/>',
+  3: '<path d="M12 13.8v1.2M20 13.8v1.2"/><path d="M12 21h8"/>',
+  4: '<path d="M12 13.4v1.4M20 13.4v1.4"/><path d="M11.4 19.4c2.2 3 7 3 9.2 0"/>',
+  5: '<path d="M9.6 14.8c.9-2 3.5-2 4.4 0M18 14.8c.9-2 3.5-2 4.4 0"/><path d="M10.8 18.6h10.4c-.4 6.4-10 6.4-10.4 0z" fill="#3A2600" stroke-linejoin="round"/>'
+};
+const feelName = n => (FEELS().find(f => f[0] === n) || [0, ''])[1];
+let feelIds = 0;
+function feelFace(n) {
+  const [a, b] = FEEL_COL[n], id = `fe${++feelIds}`;
+  return `<svg class="feel" viewBox="0 0 32 32" aria-hidden="true"><defs><radialGradient id="${id}" cx=".36" cy=".26" r=".85"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></radialGradient></defs><circle cx="16" cy="16" r="15" fill="url(#${id})"/><circle cx="16" cy="16" r="14.2" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.2"/><g fill="none" stroke="#2A1E08" stroke-width="2.1" stroke-linecap="round">${FEEL_FACE[n]}</g><path d="M6.2 11.4a11 11 0 0 1 8-6.2" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1.7" stroke-linecap="round"/></svg>`;
+}
+const feelRow = w => `<div class="feel-row" role="group" aria-label="${T('How did it feel?')}">${FEELS().map(([n, l]) => `<button class="${w.feel === n ? 'on' : ''}" data-a="feel" data-v="${n}" aria-pressed="${w.feel === n}">${feelFace(n)}<span>${l}</span></button>`).join('')}</div>`;
+// tap a face to say so, tap it again to take it back
+function setFeel(w, n) {
+  if (w.feel === n) delete w.feel; else { w.feel = n; haptic(); }
+  save();
+}
+
 /* ============================== Train tab ============================== */
 
 VIEWS.train = function () {
-  const split = activeSplit();
-  const streak = streakWeeks();
-  let h = `<header class="page-h"><div><p class="eyebrow">${esc(dfmt(Date.now(), { weekday: 'long', day: 'numeric', month: 'long' }))}</p><h1>${T('Train')}</h1></div>
-    <div class="page-h-side">${streak ? `<span class="streak">${icon('flame')}${TN(streak, '<b>{n}</b> week', '<b>{n}</b> weeks')}</span>` : ''}<span class="sess">${T('Session <b>#{n}</b> next', { n: state.workouts.length + 1 })}</span>${state.blocks.length > 1 ? `<span class="blk">${esc(blkName(curBlock()))} · ${T('week {n}', { n: Math.floor((Date.now() - curBlock().start) / (7 * DAY)) + 1 })}</span>` : ''}</div></header>`;
+  const split = activeSplit(), hero = !!split && splitDays(split).length > 0;
+  let h = `<header class="page-h hello"><div><p class="eyebrow">${esc(dfmt(Date.now(), { weekday: 'long', day: 'numeric', month: 'long' }))}</p><h1>${esc(greeting()).replace(/^(\S+) /, '$1&nbsp;')}</h1><p class="voice">${esc(voiceLine())}</p></div>${state.blocks.length > 1 ? `
+    <div class="page-h-side"><span class="blk">${esc(blkName(curBlock()))} · ${T('week {n}', { n: Math.floor((Date.now() - curBlock().start) / (7 * DAY)) + 1 })}</span></div>` : ''}</header>`;
   h += weekStrip();
   h += freshCard();
   if (!storageOK) h += `<div class="notice bad">${icon('info')}<p>${T('This browser is blocking storage, so nothing you log will be kept. Open Lifting Sanity in Safari, or add it to your Home Screen.')}</p></div>`;
-  h += installHint();
-  h += backupNudge();
   if (state.active) {
     const w = state.active;
     h += `<button class="card resume" data-a="resume"><span class="live-dot"></span><span><b>${esc(w.mode === 'edit' ? T('Editing {name}', { name: w.name }) : T('{name} in progress', { name: w.name }))}</b><small>${w.mode === 'edit' ? T('{n} sets done', { n: woTally(w).done }) : T('{n} sets done · started {time}', { n: woTally(w).done, time: fmtTime(w.start) })}</small></span><span class="btn primary sm">${T('Resume')}</span></button>`;
   }
-  h += repeatLastCard();
+  // today's workout first, with your last session under its Start; notes and offers come after it
+  if (hero) h += upNext(split);
+  else h += repeatLastCard();
   h += tplSugCard();
-  h += split ? splitCard(split) : `<section class="card pad"><h2>${T('No split picked')}</h2><p class="muted">${T('Pick a ready-made split below, or build templates of your own.')}</p></section>`;
+  h += backupNudge();
+  h += installHint();
+  h += split ? splitCard(split) : `<section class="card pad no-split"><h2>${T('No split picked')}</h2><p class="muted">${T('Answer a few questions for a plan that fits, pick a ready-made split below, or build templates of your own.')}</p><button class="btn primary" data-a="openGuide">${icon('list')}${T('Find a plan that fits')}</button></section>`;
   h += `<div class="quick"><button class="btn wide" data-a="startEmpty">${icon('plus')}${T('Start an empty workout')}</button><button class="btn wide" data-a="newTpl">${icon('edit')}${T('New template')}</button></div>`;
   h += templatesSection(split);
   h += programLibrary();
@@ -2691,12 +2791,12 @@ function weekStrip() {
   const ws = weekStart(Date.now()), today = dayStart(Date.now());
   const done = mine(state.workouts).filter(w => w.start >= ws && w.end);
   const on = new Set(done.map(w => dayStart(w.start)));
-  const vol = done.reduce((a, w) => a + workoutVolume(w), 0), goal = weekGoal(), hit = goal > 0 && done.length >= goal;
+  const vol = done.reduce((a, w) => a + workoutVolume(w), 0), goal = weekGoal(), hit = goal > 0 && done.length >= goal, streak = streakWeeks();
   return `<section class="week" aria-label="${T('This week')}"><div class="week-days">${Array.from({ length: 7 }, (_, i) => {
     const d = new Date(ws); d.setDate(d.getDate() + i); const t = d.getTime();
     return `<span class="wd ${on.has(t) ? 'on' : ''} ${t === today ? 'today' : ''} ${t > today ? 'later' : ''}"><small>${esc(dfmt(t, { weekday: 'narrow' }))}</small><b>${on.has(t) ? icon('check', 'thick') : d.getDate()}</b></span>`;
-  }).join('')}</div>${goal ? `<p class="week-sum ${hit ? 'hit' : ''}">${hit ? `<span class="week-hit">${icon('check', 'thick')}${T('Week’s goal reached')}</span>` : ''}<span>${TN(goal, '<b>{d}</b> of {n} workout this week', '<b>{d}</b> of {n} workouts this week', { d: done.length })}${vol ? ` · <b>${esc(fmtVol(vol))}</b>` : ''}</span><span class="week-bar" aria-hidden="true"><i style="width:${Math.min(100, Math.round(done.length / goal * 100))}%"></i></span></p>`
-    : `<p class="week-sum">${vol ? TN(done.length, '<b>{n}</b> workout this week · <b>{vol}</b>', '<b>{n}</b> workouts this week · <b>{vol}</b>', { vol: esc(fmtVol(vol)) }) : TN(done.length, '<b>{n}</b> workout this week', '<b>{n}</b> workouts this week')}</p>`}</section>`;
+  }).join('')}</div>${weekBarbell(done.length, goal, ui.plateIn && done.length > 0)}<div class="week-foot">${goal ? `<p class="week-sum ${hit ? 'hit' : ''}">${hit ? `<span class="week-hit">${icon('check', 'thick')}${T('Week’s goal reached')}</span>` : ''}<span>${TN(goal, '<b>{d}</b> of {n} workout this week', '<b>{d}</b> of {n} workouts this week', { d: done.length })}${vol ? ` · <b>${esc(fmtVol(vol))}</b>` : ''}</span></p>`
+    : `<p class="week-sum">${vol ? TN(done.length, '<b>{n}</b> workout this week · <b>{vol}</b>', '<b>{n}</b> workouts this week · <b>{vol}</b>', { vol: esc(fmtVol(vol)) }) : TN(done.length, '<b>{n}</b> workout this week', '<b>{n}</b> workouts this week')}</p>`}${streak ? `<span class="streak">${icon('flame')}${TN(streak, '<b>{n}</b> week', '<b>{n}</b> weeks')}</span>` : ''}</div></section>`;
 }
 function installHint() {
   if (inFrame || !state.settings.installHint || navigator.standalone || matchMedia('(display-mode: standalone)').matches) return '';
@@ -2713,32 +2813,38 @@ function splitVersionLine(split) {
     ? `<p class="split-ver">${T('Machine version')} · <button class="link" data-a="splitVersion" data-id="${split.id}">${T('Move to free weights')}</button></p>`
     : `<p class="split-ver">${T('Free weights')} · <button class="link" data-a="splitVersion" data-id="${split.id}">${T('Switch to machines')}</button></p>`;
 }
-function splitCard(split) {
-  const days = split.days.map(d => isRest(d) ? 'rest' : tplById(d) || null);
-  const n = days.length, trainDays = days.filter(d => d && !isRest(d)).length, restDays = days.filter(isRest).length;
-  if (!trainDays) return `<section class="card pad"><h2>${esc(split.name)}</h2><p class="muted">${T('This split has no training days yet.')}</p><button class="btn" data-a="splitEdit" data-id="${split.id}">${T('Add days')}</button></section>`;
+// today, at the top of Train: the workout that's up next (or a rest day, or done for today) and your last session
+function upNext(split) {
+  const days = split.days.map(d => isRest(d) ? 'rest' : tplById(d) || null), n = days.length;
   const st = splitToday(split), pos = st.idx;
   const t = days[pos] && !isRest(days[pos]) ? days[pos] : null;
   const last = t ? tplLastDone(t.id) : null;
   const est = t ? estMinutes(t) : 0;
   const head = !t ? '' : st.state === 'rest' ? `<p class="eyebrow good">${icon('moon')}${T('Rest day today')}</p><h3>${T('Recover')}</h3><p class="muted">${TN(t ? t.ex.length : 0, 'Next up: <b>{name}</b> {when} · {n} exercise', 'Next up: <b>{name}</b> {when} · {n} exercises', { name: esc(t ? t.name : ''), when: whenText(st.due) })}</p>`
     : st.state === 'done' ? `<p class="eyebrow good">${icon('check')}${T('Done for today')}</p><h3>${T('Nice work')}</h3><p class="muted">${st.rests ? TN(st.rests, 'Next up: <b>{name}</b> {when}, after a rest day', 'Next up: <b>{name}</b> {when}, after {n} rest days', { name: esc(t ? t.name : ''), when: whenText(st.due) }) : T('Next up: <b>{name}</b> {when}', { name: esc(t ? t.name : ''), when: whenText(st.due) })}</p>`
-    : `<p class="eyebrow accent">${T('Up next · Day {day} of {n}', { day: pos + 1, n })}</p><h3>${esc(t.name)}</h3><div class="facts"><span>${icon('dumbbell')}${TN(t.ex.length, '{n} exercise', '{n} exercises')}</span><span>${icon('rows')}${TN(tplWorkingSets(t), '{n} working set', '{n} working sets', { n: trimNum(tplWorkingSets(t), 1) })}</span><span>${icon('clock')}${TN(est, 'about {n} min', 'about {n} min')}</span><span>${icon('calendar')}${last ? T('last done {when}', { when: relDay(last.start) }) : T('not done yet')}</span></div>`;
+    : `<p class="eyebrow accent">${T('Up next · Day {day} of {n}', { day: pos + 1, n })} · ${T('Session #{n}', { n: nextSession() })}</p><h3>${esc(t.name)}</h3><div class="facts"><span>${icon('dumbbell')}${TN(t.ex.length, '{n} exercise', '{n} exercises')}</span><span>${icon('rows')}${TN(tplWorkingSets(t), '{n} working set', '{n} working sets', { n: trimNum(tplWorkingSets(t), 1) })}</span><span>${icon('clock')}${TN(est, 'about {n} min', 'about {n} min')}</span><span>${icon('calendar')}${last ? T('last done {when}', { when: relDay(last.start) }) : T('not done yet')}</span></div>`;
   const strip = t ? t.ex.filter(x => artOf(x.exId) || photos.get(x.exId)).slice(0, 4) : [];
   // today's workout starts from the top of its card, above the list of what's in it (no scrolling to begin); on a
   // rest day or once it's done, training anyway stays under the list
   const startBtn = !t ? '' : `<button class="btn ${st.state === 'due' ? 'primary' : ''} big" data-a="startDay" data-split="${split.id}" data-day="${pos}">${icon('play')}${st.state === 'due' ? T('Start {name}', { name: esc(t.name) }) : T('Train anyway: start {name}', { name: esc(t.name) })}</button>`;
+  return !t ? '' : `<section class="upnext ${st.state === 'due' ? '' : 'resting'}">
+      ${strip.length >= 3 ? `<div class="strip" aria-hidden="true">${strip.map(x => thumb(x.exId, 'tile')).join('')}</div>` : ''}
+      <div class="upnext-b">${head}
+      ${st.state === 'due' ? startBtn + repeatLastCard(true) : ''}
+      <ol class="ex-preview">${(ui.nextOpen ? t.ex : t.ex.slice(0, 5)).map(x => `<li><span>${thumb(x.exId, 'md')}<span class="exn"><b>${esc(getEx(x.exId).name)}</b><small>${esc(scheme(x.sets))}</small></span></span></li>`).join('')}</ol>
+      ${t.ex.length > 5 ? `<button class="btn sm more-ex" data-a="nextOpen">${ui.nextOpen ? T('Show less') : T('Show all {n} exercises', { n: t.ex.length })}${icon(ui.nextOpen ? 'up' : 'down')}</button>` : ''}
+      ${st.state === 'due' ? '' : startBtn + repeatLastCard(true)}
+    </div></section>`;
+}
+// your split: its days, and the ways to change it
+function splitCard(split) {
+  const days = split.days.map(d => isRest(d) ? 'rest' : tplById(d) || null);
+  const trainDays = days.filter(d => d && !isRest(d)).length, restDays = days.filter(isRest).length;
+  if (!trainDays) return `<section class="card pad"><h2>${esc(split.name)}</h2><p class="muted">${T('This split has no training days yet.')}</p><button class="btn" data-a="splitEdit" data-id="${split.id}">${T('Add days')}</button></section>`;
+  const pos = splitToday(split).idx;
   return `<section class="split">
     <div class="split-h"><div><p class="eyebrow">${restDays ? TN(trainDays, 'Your split · {n} training day + {r} rest', 'Your split · {n} training days + {r} rest', { r: restDays }) : TN(trainDays, 'Your split · {n} training day', 'Your split · {n} training days')}</p><h2>${esc(split.name)}</h2>${splitVersionLine(split)}</div>
       <div class="split-actions"><button class="btn sm review-btn" data-a="planReview" data-id="${split.id}">${icon('flask')}${T('Review')}</button><button class="btn sm" data-a="splitSwitch">${icon('swap')}${T('Change')}</button><button class="btn sm" data-a="splitEdit" data-id="${split.id}">${icon('edit')}${T('Edit')}</button></div></div>
-    ${t ? `<div class="upnext ${st.state === 'due' ? '' : 'resting'}">
-      ${strip.length >= 3 ? `<div class="strip" aria-hidden="true">${strip.map(x => thumb(x.exId, 'tile')).join('')}</div>` : ''}
-      <div class="upnext-b">${head}
-      ${st.state === 'due' ? startBtn : ''}
-      <ol class="ex-preview">${(ui.nextOpen ? t.ex : t.ex.slice(0, 5)).map(x => `<li><span>${thumb(x.exId, 'md')}<span class="exn"><b>${esc(getEx(x.exId).name)}</b><small>${esc(scheme(x.sets))}</small></span></span></li>`).join('')}</ol>
-      ${t.ex.length > 5 ? `<button class="btn sm more-ex" data-a="nextOpen">${ui.nextOpen ? T('Show less') : T('Show all {n} exercises', { n: t.ex.length })}${icon(ui.nextOpen ? 'up' : 'down')}</button>` : ''}
-      ${st.state === 'due' ? '' : startBtn}
-    </div></div>` : ''}
     <p class="eyebrow">${T('Any day, any time')}</p>
     <div class="days">${days.map((d, i) => !d ? '' : isRest(d)
       ? `<div class="day rest"><span class="day-n">${T('Day {n}', { n: i + 1 })}</span><b>${T('Rest')}</b><span class="muted">${T('recover')}</span></div>`
@@ -2915,6 +3021,7 @@ function tplCard(t) {
     <div class="tpl-btns"><button class="btn sm primary" data-a="tplStart" data-id="${t.id}">${icon('play')}${T('Start')}</button><button class="icon-btn" data-a="tplMenu" data-id="${t.id}" aria-label="${T('More for {name}', { name: esc(t.name) })}">${icon('dots')}</button></div></article>`;
 }
 function programLibrary() {
+  if (activeSplit() && !ui.plansOpen) return `<button class="card plans-row" id="plans" data-a="plansOpen">${icon('calendar')}<span><b>${T('Ready-made splits')}</b><small>${TN(PROGRAMS.length, '{n} plan to look through, for any week and any level', '{n} plans to look through, for any week and any level')}</small></span>${icon('right', 'chev')}</button>`;
   return `<section class="section" id="plans"><h2 class="section-h">${T('Ready-made splits')}</h2><p class="muted section-sub">${T('Each one adds its days as templates you can change. Your current split and history stay as they are.')}</p>${planBrowser()}</section>`;
 }
 /* ----- ready-made plans: a list to narrow down by days and experience, and a page for each before you use it ----- */
@@ -2925,6 +3032,12 @@ const planMins = new Map();
 function planMinutes(p) {
   if (!planMins.has(p.id)) { const m = programDays(p, false).filter(d => !isRest(d)).map(estMinutes); planMins.set(p.id, [Math.min(...m), Math.max(...m)]); }
   return planMins.get(p.id);
+}
+// open the list of ready-made plans on Train and go to it
+function showPlans() {
+  ui.plansOpen = true; render();
+  const el = $('#plans');
+  if (el) el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
 }
 const minText = ([a, b]) => a === b ? TN(a, 'about {n} min', 'about {n} min') : T('{a} to {b} min', { a, b });
 // what the list shows: starts from the guide's answers when there are some
@@ -3112,6 +3225,7 @@ function beginWorkout(w) {
     render();
     renderWorkout(true);
     wake(true);
+    if (state.workouts.some(o => o.demo) && !mine(state.workouts).length) toast(T('Last time’s weights are from the sample workouts.'), { label: T('Remove samples'), fn: () => { dropSamples(); render(); renderWorkout(); } });
   };
   if (state.active) {
     confirmSheet({
@@ -3124,26 +3238,36 @@ function beginWorkout(w) {
 function startFromTemplate(tplId, splitId, day) {
   const t = tplById(tplId);
   if (!t) return;
-  const w = { id: uid(), name: t.name, start: Date.now(), end: null, tplId: t.id, splitId: splitId || null, day: day ?? null, note: '', ex: t.ex.map(wexFromTemplate), cur: 0 };
+  const at = splitId ? { splitId, day: day ?? null } : splitSpot(t.id);
+  const w = { id: uid(), name: t.name, start: Date.now(), end: null, tplId: t.id, ...at, note: '', ex: t.ex.map(wexFromTemplate), cur: 0 };
   w.plan0 = planOf(w, true);
   beginWorkout(w);
+}
+// the day of your split a template stands for: the one up next if it's that, else the first one after it. Starting it
+// from anywhere (your last session, History, the list of templates) moves the split on like its own Start button
+function splitSpot(tplId) {
+  const sp = activeSplit(), n = sp ? sp.days.length : 0;
+  if (!tplId || !n || !sp.days.includes(tplId)) return { splitId: null, day: null };
+  const from = splitToday(sp).idx;
+  for (let k = 0; k < n; k++) if (sp.days[(from + k) % n] === tplId) return { splitId: sp.id, day: (from + k) % n };
+  return { splitId: null, day: null };
 }
 // your most recent workout (not a sample one)
 const lastOwn = () => mine(state.workouts).slice(-1)[0] || null;
 // Train: your last session, one tap to do it again and build on it
-function repeatLastCard() {
+function repeatLastCard(inHero) {
   const w = lastOwn();
   if (!w || state.active) return '';
-  return `<button class="card repeat-last" data-a="repeatLast" aria-label="${esc(T('Start your last session again: {name}', { name: w.name }))}">${icon('repeat')}<span><small class="eyebrow">${T('Your last session')}</small><b>${esc(w.name)}</b><small>${TN(w.ex.length, '{when} · {n} exercise · last time’s weights to start', '{when} · {n} exercises · last time’s weights to start', { when: esc(relDay(w.start)) })}</small></span><span class="pill-btn">${icon('play')}${T('Start')}</span></button>`;
+  return `<button class="${inHero ? 'in-hero' : 'card'} repeat-last" data-a="repeatLast" aria-label="${esc(T('Start your last session again: {name}', { name: w.name }))}">${icon('repeat')}<span><small class="eyebrow">${T('Your last session')}</small><b>${esc(w.name)}</b><small>${TN(w.ex.length, '{when} · {n} exercise · last time’s weights to start', '{when} · {n} exercises · last time’s weights to start', { when: esc(relDay(w.start)) })}</small></span><span class="pill-btn">${icon('play')}${T('Start')}</span></button>`;
 }
 /* ----- your last session did more than its template (an exercise added or swapped in, more sets, another order):
    Train suggests taking that into the template. What it didn't do (an exercise skipped, fewer sets) is never taken
    out: that's often just a short day. Not shown again for that session once answered. ----- */
 const workSets = sets => liftSets(sets).filter(s => s.t !== 'W').length;
-function tplSuggestion() {
-  if (keepMode() === 'never' || state.active) return null;
-  const w = lastOwn();
-  if (!w || !w.tplId || state.flags.tplSugSkip === w.id) return null;
+function tplSuggestion() { return state.active ? null : tplMore(lastOwn()); }
+// what one workout did more than its template, and the template with that taken in
+function tplMore(w) {
+  if (keepMode() === 'never' || !w || !w.tplId || state.flags.tplSugSkip === w.id) return null;
   const t = tplById(w.tplId);
   if (!t || !t.ex.length) return null;
   const used = new Set(), pairs = w.ex.map(x => { const i = t.ex.findIndex((e, k) => !used.has(k) && e.exId === x.exId); if (i >= 0) used.add(i); return [x, i]; });
@@ -3177,7 +3301,7 @@ function tplSugCard() {
   const sg = tplSuggestion();
   if (!sg) return '';
   return `<section class="card tpl-sug"><p class="eyebrow accent">${icon('edit')}${T('Suggestion')}</p><h3>${T('Update “{name}” to match your last session?', { name: esc(sg.t.name) })}</h3>
-    <ul>${sg.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+    <ul>${sg.items.slice(0, sg.items.length > 5 ? 4 : 5).map(i => `<li>${esc(i)}</li>`).join('')}${sg.items.length > 5 ? `<li class="muted">${T('+{n} more', { n: sg.items.length - 4 })}</li>` : ''}</ul>
     <p class="muted small">${T('Exercises you skipped stay in it.')}</p>
     <div class="row-btns left"><button class="btn sm primary" data-a="sugApply">${T('Update template')}</button><button class="btn sm ghost" data-a="sugSkip">${T('Not now')}</button></div></section>`;
 }
@@ -3189,7 +3313,8 @@ function startEmpty() {
 // a workout again, exactly as it was: the same exercises in the same order, the same sets, with the weights, reps,
 // times and effort filled in to build on
 function copyOfWorkout(src) {
-  const w = { id: uid(), name: src.name, start: Date.now(), end: null, tplId: src.tplId && tplById(src.tplId) ? src.tplId : null, splitId: null, day: null, note: '', cur: 0,
+  const tplId = src.tplId && tplById(src.tplId) ? src.tplId : null;
+  const w = { id: uid(), name: src.name, start: Date.now(), end: null, tplId, ...splitSpot(tplId), note: '', cur: 0,
     ex: src.ex.map(x => ({ id: uid(), exId: x.exId, rest: x.rest, uni: x.uni, ss: x.ss, note: x.note || '', sets: x.sets.map(s => {
       const c = { id: uid(), t: s.t, tr: s.tr || '', trir: s.trir ?? null, done: false };
       for (const f of ['side', 'pair', 'w', 'r', 'sec', 'dist', 'rir', 'tw']) if (s[f] != null) c[f] = s[f];
@@ -3262,10 +3387,20 @@ function finishPrompt() {
     }
   });
 }
+// the sample workouts, taken out (returns them, to put back)
+function dropSamples() {
+  const out = state.workouts.filter(w => w.demo);
+  if (!out.length) return out;
+  state.workouts = mine(state.workouts);
+  recalcPRs(); save(true);
+  return out;
+}
 function finishWorkout(keep, declined) {
   const w = A();
   if (!w) return;
   const editing = w.mode === 'edit', editOf = w.editOf;
+  // the first workout of your own: the samples have done their job, so its records and numbers are only yours
+  const samples = editing ? [] : dropSamples();
   // the changes for the template are worked out before unchecked sets and skipped exercises are left out
   const ch = keep ? tplChanges(w) : null;
   if (!editing) w.end = Date.now();
@@ -3293,6 +3428,7 @@ function finishWorkout(keep, declined) {
   if (ch) ui.keptTpl = w.id;
   if (canMove() && !calm()) setTimeout(() => finishScreen(w.id, editing ? 'edit' : 'new'), 280); else finishScreen(w.id, editing ? 'edit' : 'new');
   if (ch) keepTplChanges(ch);
+  else if (samples.length) toast(T('Sample workouts cleared. From here on it’s all yours.'));
   keepCopy();
 }
 function discardActive() {
@@ -3514,7 +3650,7 @@ function woPRCount(w) {
 const COUNT_MARKS = [1, 5, 10, 25, 50, 75, 100, 150, 200, 250, 300, 365, 400, 500, 750, 1000];
 const LIFE_MARKS = [1e3, 5e3, 1e4, 25e3, 5e4, 1e5, 25e4, 5e5, 1e6, 25e5, 5e6, 1e7];
 function workoutStory(w) {
-  const all = state.workouts, i = all.indexOf(w), n = sessionNumber(w), disp = kg => isLb() ? kg * KG_LB : kg;
+  const all = w.demo ? state.workouts : mine(state.workouts), i = all.indexOf(w), n = sessionNumber(w), disp = kg => isLb() ? kg * KG_LB : kg;
   const vol = workoutVolume(w), life = disp(sum(all.slice(0, i + 1), workoutVolume)), before = life - disp(vol);
   const reps = sum(w.ex, x => hasReps(getEx(x.exId).k) ? sum(x.sets, s => s.done && s.t !== 'W' ? recReps(x, s) : 0) : 0);
   // last time on the same day of the plan (or a workout with the same name)
@@ -3688,10 +3824,10 @@ function bodyArt(c, view, groups, x, y, h, box = BD_BOX, src = 'dark') {
 // of one hue, painted at full strength
 const heatCols = c => { const base = mixHex(c.bodyRamp[1][1], '#FFFFFF', 0.18); return [0.16, 0.4, 0.7, 1].map(t => mixHex(base, c.hot[1], t)); };
 // the muscles worked, in one colour that gets clearer with more sets; the most-worked glow
-function cardBody(c, view, heat, x, y, h, box) {
+function cardBody(c, view, heat, x, y, h, box, src = 'dark') {
   const lv = [[], [], [], []], cols = heatCols(c);
   for (const [k, t] of Object.entries(heat)) lv[t < 0.45 ? 0 : t < 0.65 ? 1 : t < 0.85 ? 2 : 3].push(k);
-  return bodyArt(c, view, lv.map((keys, i) => [hitRamp(cols[i], 'dark'), keys, i === 3]), x, y, h, box);
+  return bodyArt(c, view, lv.map((keys, i) => [hitRamp(cols[i], src), keys, i === 3]), x, y, h, box, src);
 }
 function cardWorkout(st) {
   const c = cardCtx('workout', T('The workout')), { w } = st, unitTxt = ' ' + U();
@@ -4093,7 +4229,7 @@ function finishScreen(id, mode = 'new') {
   if (!w) return;
   const st = workoutStory(w), cards = finCards(st), fresh = mode === 'new', past = mode === 'past';
   const mood = st.count || st.mark ? 'milestone' : st.prs.length ? 'pr' : 'done';
-  const pick = [T('Great work!'), T('Strong session!'), T('Nice work!'), T('Another one done!')];
+  const pick = myName() ? [T('Great work, {name}!', { name: myName() }), T('Strong session, {name}!', { name: myName() }), T('Nice work, {name}!', { name: myName() })] : [T('Great work!'), T('Strong session!'), T('Nice work!'), T('Another one done!')];
   const title = past ? w.name : !fresh ? T('Changes saved') : st.n === 1 ? T('First workout done!') : st.count ? T('Workout #{n}!', { n: st.n })
     : st.prs.length ? TN(st.prs.length, 'New record!', 'New records!') : st.baselines.length ? T('Fresh start!') : pick[[...String(w.id)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % pick.length];
   // under a title that already has the number in it, the workout's name and day instead
@@ -4102,7 +4238,7 @@ function finishScreen(id, mode = 'new') {
   const sub = past ? `${fmtDate(w.start)} · ${T('Workout #{n}', { n: st.n })}` : fresh && (st.count || st.n === 1) ? `${w.name} · ${fmtDate(w.start)}`
     : fresh && st.baselines.length && state.blocks.length > 1 && bn > 0 ? `${blkName(bk)} · ${T('session {n}', { n: bn })} · ${w.name}` : `${T('Your workout number {n}', { n: st.n })} · ${w.name}`;
   const face = st.count ? `<b>${st.n}</b>` : mood === 'done' ? icon('check') : icon('trophy');
-  const maxM = st.muscles.length ? st.muscles[0][1] : 1;
+  const maxM = st.muscles.length ? st.muscles[0][1] : 1, more = past ? null : tplMore(w), felt = w.feel;
   let cur = 0, timer = null;
   // light that runs out from the medal as it lands: streaks, and sparks that drift up
   const streaks = Array.from({ length: 14 }, (_, i) => `<i style="--a:${Math.round(i * 360 / 14 + Math.random() * 12)}deg; --r:${Math.round(60 + Math.random() * 60)}px; --d:${(Math.random() * 0.12).toFixed(2)}s"></i>`).join('');
@@ -4114,7 +4250,7 @@ function finishScreen(id, mode = 'new') {
     cls: 'finish',
     label: title,
     render: () => `<div class="fin" data-mood="${mood}"${fresh ? ' data-fresh' : ''}>
-      <div class="fin-glow" aria-hidden="true"></div>${fresh ? '<div class="fin-beams" aria-hidden="true"><i></i><i></i></div>' : ''}
+      <div class="fin-light" aria-hidden="true"><div class="fin-glow"></div>${fresh ? '<div class="fin-beams"><i></i><i></i></div>' : ''}</div>
       <header class="fin-top"><button class="fin-btn" data-a="sheetClose" aria-label="${T('Close')}">${icon('x')}</button><button class="fin-btn" data-a="finShare" aria-label="${T('Share')}">${icon('share')}</button></header>
       <div class="sheet-body fin-body">
         <section class="fin-hero">
@@ -4125,12 +4261,12 @@ function finishScreen(id, mode = 'new') {
         <div class="fin-cards" role="region" aria-label="${T('Cards to share')}" tabindex="0">${cards.map((cd, i) => `<figure class="fin-card" data-i="${i}" style="--d:${i * 0.08}s" aria-label="${esc(T('{i} of {n}: {name}', { i: i + 1, n: cards.length, name: cd.label }))}">${cd.svg}</figure>`).join('')}</div>
         ${cards.length > 1 ? `<div class="fin-dots">${cards.map((cd, i) => `<button class="${i ? '' : 'on'}" data-a="finDot" data-i="${i}" aria-label="${esc(cd.label)}" aria-current="${!i}"></button>`).join('')}</div>` : ''}
         ${past ? '' : `<section class="fin-more">
+          <div class="fin-feel" data-feel="${w.feel || 0}"><h3 class="fin-h">${T('How did it feel?')}</h3>${feelRow(w)}<div class="fin-words">${feelWords(w)}</div>
+            <label class="wnote"><span class="sr">${T('Note')}</span><textarea data-f="wnote" rows="1" placeholder="${T('Anything to remember about today')}">${esc(w.note || '')}</textarea></label></div>
           ${st.prs.length ? `<h3 class="fin-h">${icon('trophy')}${TN(st.prs.length, '{n} new record', '{n} new records')}</h3><ul class="fin-prs">${st.prs.map((p, i) => { const k = getEx(p.exId).k, plus = gainPlus(p, k); return `<li style="--i:${i}"><span><b>${esc(getEx(p.exId).name)}</b><small>${esc(recKind(p.kind))} · ${esc(gainNow(p, k))}</small></span>${plus ? `<em>${esc(plus)}</em>` : ''}</li>`; }).join('')}</ul>` : ''}
           ${st.muscles.length ? `<h3 class="fin-h">${T('Sets per muscle')}</h3><div class="fin-ms">${st.muscles.slice(0, 8).map(([m, n], i) => `<div style="--i:${i}"><span>${esc(MUSCLES[m])}</span><i style="--p:${Math.max(0.06, n / maxM)}"></i><b>${trimNum(n, 1)}</b></div>`).join('')}</div>` : ''}
-          <label class="field wnote"><span>${icon('note')} ${T('How did it go?')}</span><textarea data-f="wnote" rows="2" placeholder="${T('Energy, sleep, anything to remember')}">${esc(w.note || '')}</textarea></label>
-          <div class="chips wrap note-chips wnote-chips">${WNOTE_CHIPS.map(([en, c]) => `<button class="chip ${noteHas(w.note, en, c) ? 'on' : ''}" data-a="wnoteChip" data-v="${esc(c)}" aria-pressed="${noteHas(w.note, en, c)}">${esc(c)}</button>`).join('')}</div>
           <div class="row-btns left">
-            ${w.tplId && tplById(w.tplId) && ui.keptTpl !== w.id ? `<button class="btn" data-a="updTpl">${T('Update “{name}” to match', { name: esc(tplById(w.tplId).name) })}</button>` : ''}
+            ${more && ui.keptTpl !== w.id ? `<button class="btn" data-a="updTpl">${T('Update “{name}” to match', { name: esc(more.t.name) })}</button>` : ''}
             <button class="btn" data-a="saveTpl">${T('Save as new template')}</button>
           </div>
         </section>`}
@@ -4138,7 +4274,25 @@ function finishScreen(id, mode = 'new') {
       <footer class="fin-foot"><button class="btn fin-share" data-a="finShare">${icon('share')}${T('Share')}</button><button class="btn primary" data-a="sheetClose">${T('Done')}</button></footer>
     </div>`,
     onInput: el => { if (el.dataset.f === 'wnote') { w.note = el.value; save(); } },
+    onClose: () => {
+      // back on Train, the workout's plate slides onto the week's bar
+      if (!fresh) { if (w.feel !== felt) render(); return; }
+      ui.plateIn = true;
+      if (ui.tab === 'train' && !state.active) window.scrollTo(0, 0);
+      render();
+      ui.plateIn = false;
+      if (ui.tab === 'train' && !calm()) setTimeout(() => { if ($('.barbell.lands')) haptic(); }, 640);
+    },
     actions: {
+      feel: (b, d) => {
+        setFeel(w, +b.dataset.v);
+        const box = $('.fin-feel', d.el);
+        box.dataset.feel = w.feel || 0;
+        for (const f of $$('.feel-row button', box)) { const on = +f.dataset.v === w.feel; f.classList.toggle('on', on); f.setAttribute('aria-pressed', on); }
+        const words = $('.fin-words', box);
+        words.innerHTML = feelWords(w);
+        fadeUp(words);
+      },
       // tap a word to add it to the note, tap again to take it out (the text box keeps anything typed)
       // the word goes in as shown; the same word saved in English counts as it too
       wnoteChip: (b, d) => {
@@ -4150,11 +4304,8 @@ function finishScreen(id, mode = 'new') {
         b.classList.toggle('on', noteHas(w.note, en, c)); b.setAttribute('aria-pressed', b.classList.contains('on'));
       },
       saveTpl: () => templateFromWorkout(w),
-      updTpl: (b, d) => {
-        const t = tplById(w.tplId);
-        t.ex = tplExFromWorkout(w, t);
-        save(); b.disabled = true; render(); toast(T('{name} now matches this workout.', { name: t.name }));
-      },
+      // only what this workout did more goes in; an exercise skipped today stays in the template
+      updTpl: b => { b.disabled = true; keepTplChanges({ t: more.t, next: more.next }, T('{name} now matches this workout.', { name: more.t.name })); },
       finDot: b => { const c = $$('.fin-card', def.el)[+b.dataset.i]; if (c) c.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', inline: 'center', block: 'nearest' }); },
       // the card in view, as a picture: to the share sheet where there is one, or saved as a file
       finShare: async () => {
@@ -4205,6 +4356,9 @@ function finishScreen(id, mode = 'new') {
       for (const a of fin.getAnimations({ subtree: true })) if (isFinite(a.effect.getComputedTiming().endTime)) a.finish();
     });
   }
+  // the stage light belongs to the medal: it fades as you scroll away from it
+  const scr = $('.fin-body', el), light = $('.fin-light', el);
+  if (scr && light) scr.addEventListener('scroll', () => light.style.setProperty('--away', Math.min(1, scr.scrollTop / 420).toFixed(2)), { passive: true });
   // the records and the bars for each muscle come in as they're scrolled to
   const seen = () => {
     if (!el.isConnected) return;
@@ -4483,7 +4637,7 @@ function workoutParts(w) {
   const { done, total } = woTally(w);
   // the sets-done count bumps when a check completes a set (both sides of a pair)
   const bump = ui.flash && w.ex.some(x => { const s = x.sets.find(o => o.id === ui.flash), m = s && partnerOf(x, s); return s && s.t !== 'W' && s.done && (!m || m.done); });
-  const num = editing && w.editOf ? sessionNumber(state.workouts.find(o => o.id === w.editOf)) : state.workouts.length + 1;
+  const num = editing && w.editOf ? sessionNumber(state.workouts.find(o => o.id === w.editOf)) : nextSession();
   const prN = editing ? 0 : woPRCount(w);
   const head = `<header class="wo-h">
     <button class="icon-btn" data-a="woMin" aria-label="${T('Minimize workout')}">${icon('down')}</button>
@@ -4606,7 +4760,7 @@ function exCardHTML(w, i, focus) {
   const effOn = state.settings.effort !== 'off' && hasReps(k);
   const ss = ssInfo(w, i);
   const work = liftSets(x.sets).filter(s => s.t !== 'W');
-  const target = work.length ? `${work.length} × ${(work[0].tr || '').replace('-', '–') || T('your reps')}${work[0].trir != null && effOn ? ` · ${effName()} ${effDisp(work[0].trir)}` : ''}` : '';
+  const target = work.length ? `${work[0].tr ? `${work.length} × ${work[0].tr.replace('-', '–')}` : TN(work.length, '{n} set', '{n} sets')}${work[0].trir != null && effOn ? ` · ${effName()} ${effDisp(work[0].trir)}` : ''}` : '';
   let h = `<article class="exc ${exComplete(x) ? 'complete' : ''} ${ui.flashEx === x.id ? 'done-now' : ''}" data-e="${i}" id="exc-${i}">
     ${exHero(x.exId, i)}
     <div class="exc-h">
@@ -4662,6 +4816,11 @@ function exHero(exId, i) {
 }
 // the part of the body the exercise works, front and back, big
 const heroMaps = ex => `<span class="hero-maps">${figure('front', ex, thumbCrop(ex), true)}${figure('back', ex, thumbCrop(ex), true)}</span>`;
+// last session's set in the Previous column: weight and reps whole, how hard it was under them (beside them when small)
+function lastText(x, s, k, small) {
+  if (small || s.rir == null || !hasReps(k) || state.settings.effort === 'off') return esc(fmtSet(x, s, k));
+  return `<span>${esc(fmtSet(x, s, k, false))}</span><small>${esc(`${effDisp(s.rir)} ${effName()}`)}</small>`;
+}
 function setRowHTML(i, x, j, k, ctx, effOn, two) {
   const s = x.sets[j], ph = placeholder(x, j, ctx), prev = ctx.prevSets[j], prs = ctx.prs[j] || [];
   const pad = useKeypad();
@@ -4675,7 +4834,7 @@ function setRowHTML(i, x, j, k, ctx, effOn, two) {
   h += badge(s.t, setLabel(x.sets, j), `data-a="setType" data-e="${i}" data-s="${j}"`, s.side);
   // "same as above" copies the set you just did; the line under it is last session's set
   h += `<div class="prev">${above ? `<button class="same" data-a="copyAbove" data-e="${i}" data-s="${j}" aria-label="${T('Same as the set above, {v}', { v: esc(fmtSet(x, above, k, false)) })}">${icon('same')}<span>${esc(fmtSet(x, above, k, false))}</span></button>` : ''}`
-    + (prev ? `<button class="last ${ctx.lp.archived ? 'archived' : ''}" data-a="usePrev" data-e="${i}" data-s="${j}" aria-label="${T('Use last time, {v}', { v: esc(fmtSet(ctx.lp.x, prev, k)) })}">${above ? '' : `<i>${T('Last')}</i>`}${esc(fmtSet(ctx.lp.x, prev, k))}</button>` : above ? '' : '<span class="none">—</span>') + `</div>`;
+    + (prev ? `<button class="last ${ctx.lp.archived ? 'archived' : ''}" data-a="usePrev" data-e="${i}" data-s="${j}" aria-label="${T('Use last time, {v}', { v: esc(fmtSet(ctx.lp.x, prev, k)) })}">${lastText(ctx.lp.x, prev, k, !!above)}</button>` : above ? '' : '<span class="none">—</span>') + `</div>`;
   if (hasWeight(k)) h += inp('w', s.w != null ? dispW(s.w) : '', ph.w != null ? dispW(ph.w) : '', 'decimal', T('Weight, {set}', { set: n }));
   if (hasReps(k)) h += two ? inp('r', s.r ?? '', ph.r ?? '', 'numeric', T('Reps, {set}', { set: n })).replace('class="cell', 'class="cell span2') : inp('r', s.r ?? '', ph.r ?? '', 'numeric', T('Reps, {set}', { set: n }));
   if (hasDist(k)) h += inp('dist', s.dist != null ? dispDist(s.dist, k) : '', ph.dist != null ? dispDist(ph.dist, k) : '', 'decimal', T('Distance, {set}', { set: n }));
@@ -4694,7 +4853,15 @@ const noteParts = t => (t || '').split(/\s*[,·،]\s*/).filter(Boolean);
 // so a word saved in English still counts as that word
 const noteHas = (t, en, c) => noteParts(t).some(p => p === en || p === c);
 // words for the end of a workout, in the order people tend to reach for them
-const WNOTE_CHIPS = [['Great session', T('Great session')], ['Felt strong', T('Felt strong')], ['Good pump', T('Good pump')], ['New records', T('New records')], ['Tired', T('Tired')], ['Low energy', T('Low energy')], ['Slept badly', T('Slept badly')], ['Short on time', T('Short on time')], ['Busy gym', T('Busy gym')], ['Rushed rest', T('Rushed rest')], ['Sore from last time', T('Sore from last time')], ['Joint pain', T('Joint pain')], ['Ate well', T('Ate well')], ['Under-ate', T('Under-ate')], ['Good focus', T('Good focus')], ['Distracted', T('Distracted')]];
+// the words offered with each feeling: what helped on a good day, what got in the way on a hard one
+const FEEL_WORDS = { good: ['Felt strong', 'Good pump', 'Good focus', 'Slept well', 'Ate well', 'Great session'], okay: ['Good pump', 'Good focus', 'Short on time', 'Busy gym', 'Rushed rest', 'Sore from last time'], bad: ['Low energy', 'Slept badly', 'Under-ate', 'Sore from last time', 'Joint pain', 'Short on time', 'Distracted'] };
+function feelWords(w) {
+  const want = !w.feel ? [] : FEEL_WORDS[w.feel >= 4 ? 'good' : w.feel === 3 ? 'okay' : 'bad'];
+  // words already in the note stay on show, whatever the feeling
+  const list = WNOTE_CHIPS.filter(([en, c]) => want.includes(en) || noteHas(w.note, en, c));
+  return list.length ? `<div class="chips wrap note-chips wnote-chips">${list.map(([en, c]) => `<button class="chip ${noteHas(w.note, en, c) ? 'on' : ''}" data-a="wnoteChip" data-v="${esc(c)}" aria-pressed="${noteHas(w.note, en, c)}">${esc(c)}</button>`).join('')}</div>` : '';
+}
+const WNOTE_CHIPS = [['Great session', T('Great session')], ['Felt strong', T('Felt strong')], ['Good pump', T('Good pump')], ['New records', T('New records')], ['Tired', T('Tired')], ['Low energy', T('Low energy')], ['Slept badly', T('Slept badly')], ['Slept well', T('Slept well')], ['Short on time', T('Short on time')], ['Busy gym', T('Busy gym')], ['Rushed rest', T('Rushed rest')], ['Sore from last time', T('Sore from last time')], ['Joint pain', T('Joint pain')], ['Ate well', T('Ate well')], ['Under-ate', T('Under-ate')], ['Good focus', T('Good focus')], ['Distracted', T('Distracted')]];
 const NOTE_CHIPS = [['Felt strong', T('Felt strong')], ['Felt weak', T('Felt weak')], ['Easy', T('Easy')], ['Hard', T('Hard')], ['Form slipped', T('Form slipped')], ['Pain / discomfort', T('Pain / discomfort')], ['Changed the setup', T('Changed the setup')], ['Slow lowering', T('Slow lowering')], ['Paused reps', T('Paused reps')], ['Partials at the end', T('Partials at the end')]];
 function notesHTML(i, x, ctx) {
   const last = !x.note && ctx.lp && ctx.lp.x.note ? ctx.lp.x.note : '';
@@ -4760,7 +4927,7 @@ function oneRowHTML(i, x, j, k, ctx, effOn) {
     + `<div class="set-row one ${done ? 'done' : ''} ${part ? 'part' : ''} ${a.t === 'W' ? 'warm' : ''} ${done && (ui.flash === a.id || ui.flash === b.id) ? 'just' : ''} ${done && (ui.flash === a.id || ui.flash === b.id) && ((ctx.prs[j] || []).length || (ctx.prs[j + 1] || []).length) ? 'pr-hit' : ''}" data-s="${j}">`;
   h += `<button class="badge t-${a.t} ${a.t === 'N' ? 'lr' : ''}" data-a="setType" data-e="${i}" data-s="${j}" aria-label="${T('Set {n}, left and right. Change type', { n: esc(oneLabel(x.sets, j)) })}">${esc(oneLabel(x.sets, j))}</button>`;
   h += `<div class="prev">${up ? `<button class="same" data-a="copyAbove" data-e="${i}" data-s="${j}" aria-label="${T('Same as the set above, {v}', { v: esc(up) })}">${icon('same')}<span>${esc(up)}</span></button>` : ''}`
-    + (last ? `<button class="last ${ctx.lp.archived ? 'archived' : ''}" data-a="usePrev" data-e="${i}" data-s="${j}" aria-label="${T('Use last time, {v}', { v: esc(last) })}">${up ? '' : `<i>${T('Last')}</i>`}${esc(last)}</button>` : up ? '' : '<span class="none">—</span>') + `</div>`;
+    + (last ? `<button class="last ${ctx.lp.archived ? 'archived' : ''}" data-a="usePrev" data-e="${i}" data-s="${j}" aria-label="${T('Use last time, {v}', { v: esc(last) })}">${esc(last)}</button>` : up ? '' : '<span class="none">—</span>') + `</div>`;
   // one weight for both sides; if they were logged with different weights, show both (typing a new one sets both)
   const diffW = sp.w != null && sq.w != null && Math.abs(sp.w - sq.w) > 1e-9;
   if (hasWeight(k)) h += inp(j, 'w', diffW ? `${dispW(sp.w)}/${dispW(sq.w)}` : a.w != null ? dispW(a.w) : b.w != null ? dispW(b.w) : '', pha.w != null ? dispW(pha.w) : '', 'decimal', diffW ? T('Weight, {set}: {side1} {w1}, {side2} {w2}', { set: n, side1: sideName(f1), w1: dispW(sp.w), side2: sideName(otherSide(f1)), w2: dispW(sq.w) }) : T('Weight, {set}', { set: n }), diffW ? 'two-w' : '');
@@ -4806,14 +4973,20 @@ function toggleBoth(i, j, viaPad) {
   toggleSet(i, j + 1, viaPad);
   if (at != null) b.at = at;
 }
-// nearest set above this one of the same kind (and side) that has numbers in it
+// the set above this one, of the same kind (and side), when its numbers are worth copying
 function setAbove(x, j) {
   const s = x.sets[j];
   for (let n = j - 1; n >= 0; n--) {
     const o = x.sets[n];
     if ((o.t === 'W') !== (s.t === 'W') || (o.side || '') !== (s.side || '')) continue;
-    if (o.w == null && o.r == null && o.sec == null && o.dist == null) continue;
-    return ['w', 'r', 'sec', 'dist'].every(f => o[f] == null || o[f] === s[f]) ? null : o;
+    const has = ['w', 'r', 'sec', 'dist'].filter(f => o[f] != null);
+    if (!has.length) continue;
+    if (has.every(f => o[f] === s[f])) return null;
+    // warm-ups climb: one that has its numbers doesn't want the lighter ones above it
+    if (s.t === 'W' && has.every(f => s[f] != null)) return null;
+    // a set that already has its own numbers (last session's, filled in) offers it only once the one above is done
+    // with another weight
+    return has.every(f => s[f] != null) && (!o.done || (o.w ?? null) === (s.w ?? null)) ? null : o;
   }
   return null;
 }
@@ -4907,6 +5080,12 @@ function hasValue(k, x, s) {
   if (k === 'dist') return s.dist > 0 || s.sec > 0;
   return s.sec > 0;
 }
+// the next set of an exercise in a few words, for the rest timer: its weight and reps as they'll be suggested
+function nextSetText(w, x) {
+  const j = x.sets.findIndex(s => !s.done), s = x.sets[j], k = getEx(x.exId).k, ph = placeholder(x, j, exCtx(w, x)), c = { ...s };
+  for (const f of ['w', 'r', 'sec', 'dist']) if (c[f] == null && ph[f] != null) c[f] = ph[f];
+  return hasReps(k) && hasValue(k, x, c) && (c.w || k !== 'wr') ? fmtSet(x, { ...c, r: parseInt(c.r, 10) || 0 }, k, false) : getEx(x.exId).name;
+}
 function toggleSet(i, j, viaPad) {
   const w = A(), x = w.ex[i], s = x.sets[j], k = getEx(x.exId).k;
   ui.effOpen = null;
@@ -4961,7 +5140,7 @@ function toggleSet(i, j, viaPad) {
   } else if (!editing && state.settings.autoRest) {
     const remaining = x.sets.some(o => !o.done);
     const nxt = nextExIndex(w, i);
-    startRest(x.rest || state.settings.rest, remaining ? getEx(x.exId).name : nxt != null ? getEx(w.ex[nxt].exId).name : '');
+    startRest(x.rest || state.settings.rest, remaining ? nextSetText(w, x) : nxt != null ? getEx(w.ex[nxt].exId).name : '');
   }
   save();
   if (jumpTo != null && state.settings.view === 'focus') {
@@ -5921,7 +6100,7 @@ function splitSwitcher() {
     actions: {
       pick: (b, def) => { state.activeSplit = b.dataset.id; save(); closeSheet(def); render(); },
       new: (b, def) => { closeSheet(def); splitEditor(null); },
-      lib: (b, def) => { closeSheet(def); const el = $$('.section-h').find(h => h.textContent.includes(T('Ready-made splits'))); if (el) el.scrollIntoView({ behavior: 'smooth' }); }
+      lib: (b, def) => { closeSheet(def); showPlans(); }
     }
   });
 }
@@ -5939,11 +6118,21 @@ VIEWS.history = function () {
   if (ui.hist.day) list = list.filter(w => dayStart(w.start) === ui.hist.day);
   const all = list.length;
   list = list.slice(0, ui.histLimit || HIST_PAGE);
-  sessionNums = new Map(ws.map((w, n) => [w, n + 1]));
+  const nth = [0, 0];
+  sessionNums = new Map(ws.map(w => [w, ++nth[w.demo ? 1 : 0]]));
   if (ui.hist.day) h += `<div class="filter-note"><span>${T('Showing {date}', { date: esc(fmtDateY(ui.hist.day)) })}</span><button class="btn sm ghost" data-a="histDay" data-v="">${T('Show all')}</button></div>`;
-  let lastBlock = null;
+  let lastBlock = null, lastMonth = null;
+  // the diary's months, each with what was done in it
+  const monthOf = ts => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); }, months = new Map();
+  for (const w of ws) { const k = monthOf(w.start), m = months.get(k) || { n: 0, vol: 0 }; m.n++; m.vol += workoutVolume(w); months.set(k, m); }
   h += `<div class="hist-list">`;
   for (const w of list) {
+    const mk = monthOf(w.start);
+    if (mk !== lastMonth && !ui.hist.day) {
+      const m = months.get(mk), d = new Date(w.start);
+      h += `<h2 class="hist-month"><span>${esc(d.toLocaleDateString(LOC, d.getFullYear() === new Date().getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' }))}</span><small>${TN(m.n, '{n} workout', '{n} workouts')} · ${esc(fmtVol(m.vol))}</small></h2>`;
+      lastMonth = mk;
+    }
     const b = blockAt(w.start);
     if (b !== lastBlock && state.blocks.length > 1) {
       h += `<p class="block-div">${icon(b === curBlock() ? 'chart' : 'archive')}<span>${esc(blkName(b))}</span><small>${b === curBlock() ? T('current block') : T('earlier block')}${b.start ? ' · ' + T('from {date}', { date: esc(fmtDateY(b.start)) }) : ''}</small></p>`;
@@ -5960,9 +6149,11 @@ function histCard(w) {
   const n = sessionNumber(w);
   const prs = (w.prs || []).length;
   return `<button class="hist-card" data-a="openWorkout" data-id="${w.id}">
-    <div class="hist-top"><span class="stack" aria-hidden="true">${w.ex.slice(0, 4).map(x => thumb(x.exId, 'sm')).join('')}</span><span class="hist-n">#${n}</span><b>${esc(w.name)}</b>${w.demo ? `<span class="pill">${T('sample')}</span>` : ''}${prs ? `<span class="pill good">${icon('trophy')}${prs}</span>` : ''}<span class="muted hist-date">${esc(fmtDate(w.start))}</span></div>
-    <div class="hist-stats"><span>${fmtDuration(w.end - w.start)}</span><span>${TN(workingSets(w), '{n} set', '{n} sets')}</span><span>${fmtVol(workoutVolume(w))}</span></div>
-    <div class="hist-ex">${w.ex.slice(0, 5).map(x => `<span>${trimNum(sum(x.sets, s => s.t !== 'W' ? setWeight(s) : 0), 1)} × ${esc(getEx(x.exId).name)}</span>`).join('')}${w.ex.length > 5 ? `<span class="muted">${T('+{n} more', { n: w.ex.length - 5 })}</span>` : ''}</div></button>`;
+    <span class="hist-day" aria-hidden="true"><b>${esc(dfmt(w.start, { day: 'numeric' }))}</b><small>${esc(dfmt(w.start, { weekday: 'short' }))}</small>${w.feel ? feelFace(w.feel) : ''}</span>
+    <div class="hist-b"><div class="hist-top"><span class="hist-t"><b>${esc(w.name)}</b><span class="hist-n">#${n}</span>${w.demo ? `<span class="pill">${T('sample')}</span>` : ''}<span class="sr">${esc(fmtDate(w.start))}${w.feel ? `, ${T('felt: {how}', { how: esc(feelName(w.feel)) })}` : ''}</span></span><span class="stack" aria-hidden="true">${w.ex.slice(0, 3).map(x => thumb(x.exId, 'sm')).join('')}</span></div>
+    <div class="hist-stats"><span>${fmtDuration(w.end - w.start)}</span><span>${TN(workingSets(w), '{n} set', '{n} sets')}</span><span>${fmtVol(workoutVolume(w))}</span>${prs ? `<span class="hist-prs">${icon('trophy')}${TN(prs, '{n} record', '{n} records')}</span>` : ''}</div>
+    ${w.note ? `<p class="hist-note">${esc(w.note)}</p>` : ''}
+    <div class="hist-ex">${w.ex.slice(0, 5).map(x => `<span>${trimNum(sum(x.sets, s => s.t !== 'W' ? setWeight(s) : 0), 1)} × ${esc(getEx(x.exId).name)}</span>`).join('')}${w.ex.length > 5 ? `<span class="muted">${T('+{n} more', { n: w.ex.length - 5 })}</span>` : ''}</div></div></button>`;
 }
 function calendarHTML(mStart) {
   const d = new Date(mStart);
@@ -5993,6 +6184,7 @@ function workoutSheet(id) {
       <div class="sheet-body pad">
         <p class="eyebrow">${T('Session #{n} · {date}, {time}', { n: sessionNumber(w), date: esc(fmtDate(w.start)), time: esc(fmtTime(w.start)) })}${state.blocks.length > 1 ? ' · ' + esc(blkName(b)) : ''}</p>
         <div class="tiles"><div class="tile"><span>${T('Time')}</span><b>${fmtDuration(w.end - w.start)}</b></div><div class="tile"><span>${T('Working sets')}</span><b>${workingSets(w)}</b></div><div class="tile"><span>${T('Volume')}</span><b>${fmtVol(workoutVolume(w))}</b></div><div class="tile"><span>${T('Records')}</span><b>${(w.prs || []).length}</b></div></div>
+        <div class="wd-feel"><h3>${T('How did it feel?')}</h3>${feelRow(w)}</div>
         ${w.note ? `<p class="note-text">${esc(w.note)}</p>` : ''}
         ${w.ex.map(x => {
           const ex = getEx(x.exId), k = ex.k;
@@ -6005,6 +6197,7 @@ function workoutSheet(id) {
       </div>`;
     },
     actions: {
+      feel: (b, def) => { const w = state.workouts.find(o => o.id === id); if (w) { setFeel(w, +b.dataset.v); refreshSheet(def); render(); } },
       edit: () => editWorkout(id),
       cards: () => finishScreen(id, 'past'),
       repeat: () => { closeAllSheets(); repeatWorkout(state.workouts.find(o => o.id === id)); },
@@ -6024,7 +6217,7 @@ function workoutSheet(id) {
 /* ============================== Exercises tab ============================== */
 
 VIEWS.library = function () {
-  return `<header class="page-h"><div><p class="eyebrow">${T('{n} built in · {mine} of yours', { n: LIB.length, mine: state.custom.filter(c => !c.hidden).length })}</p><h1>${T('Exercises')}</h1></div><button class="btn sm" data-a="libNew">${icon('plus')}${T('New exercise')}</button></header>
+  return `<header class="page-h"><div><p class="eyebrow">${T('{n} built in · {mine} of yours', { n: LIB.length.toLocaleString(LOC), mine: state.custom.filter(c => !c.hidden).length })}</p><h1>${T('Exercises')}</h1></div><button class="btn sm" data-a="libNew">${icon('plus')}${T('New exercise')}</button></header>
     ${filterBar(ui.lib, 'lib')}<div class="ex-list card" id="libList">${libListHTML()}</div>`;
 };
 const PAGE = 40;
@@ -6040,9 +6233,17 @@ function libRows(list) {
   const rk = rankOn() ? new Map(rankTable().map(o => [o.id, o.now.tier])) : null;
   return list.map(e => `<button class="ex-row" data-a="openEx" data-id="${e.id}">${thumb(e.id, 'md')}<span class="ex-txt"><b>${esc(e.name)}</b><small>${esc(MUSCLES[e.m])} · ${esc(EQUIP[e.eq])}${e.uni ? ' · ' + T('one side') : ''}${e.custom ? ' · ' + T('yours') : ''}${used[e.id] ? ` · ${esc(relDay(used[e.id]))}` : ''}</small></span>${rk && rk.has(e.id) ? emblem(rk.get(e.id), 'xs ex-rank') : ''}${scorePill(e.id)}${icon('right', 'chev')}</button>`).join('');
 }
+// the exercises in your own workouts, the most recently done first
+function recentExercises(n) {
+  const ids = new Set(), own = mine(state.workouts);
+  for (let i = own.length - 1; i >= 0 && ids.size < n; i--) for (const x of own[i].ex) if (ids.size < n && x.sets.some(s => s.done)) ids.add(x.exId);
+  return [...ids].map(getEx);
+}
 function libListHTML() {
-  const all = filterExercises(ui.lib), list = all.slice(0, ui.libLimit || PAGE);
-  return `<p class="eyebrow list-h">${TN(all.length, '{n} exercise', '{n} exercises')}</p>` + libRows(list)
+  const all = filterExercises(ui.lib), list = all.slice(0, ui.libLimit || PAGE), f = ui.lib;
+  // with nothing searched or picked, the ones you've done lately come first
+  const yours = !f.q && f.g === 'all' && (f.eq || 'all') === 'all' && f.sort !== 'score' ? recentExercises(8) : [];
+  return (yours.length ? `<p class="eyebrow list-h accent">${T('Yours, latest first')}</p>${libRows(yours)}` : '') + `<p class="eyebrow list-h">${TN(all.length, '{n} exercise', '{n} exercises', { n: all.length.toLocaleString(LOC) })}</p>` + libRows(list)
     + moreButton(list.length, all.length, 'libMore')
     + (list.length ? '' : `<p class="muted pad">${T('Nothing matches.')} <button class="link" data-a="libNew">${T('Create “{q}”', { q: esc(ui.lib.q) })}</button></p>`);
 }
@@ -6489,17 +6690,19 @@ VIEWS.progress = function () {
   const vol = weeks.map(s => ({ s, ws: workoutsIn(s, weekFrom(s, 1)) }));
   const archived = state.blocks.slice(0, -1).reverse();
   let h = `<header class="page-h"><div><p class="eyebrow">${TN(mine(state.workouts).length, '{n} session all time', '{n} sessions all time')}</p><h1>${T('Progress')}</h1></div></header>`;
+  h += storyCard();
   h += ranksSection();
-  h += weekCard();
-  h += `<section class="card block-card"><div class="block-top"><div><p class="eyebrow accent">${T('Current block')}</p><h2><button class="link-h" data-a="blockRename">${esc(blkName(b))}${icon('edit')}</button></h2>
-      <p class="muted">${b.why ? `${esc(T(BLOCK_WHY.find(x => x[0] === b.why)[1]))}${b.load ? ` (${esc(loadName(b.load))})` : ''} · ` : ''}${b.start ? `${T('Since {date}', { date: esc(fmtDateY(b.start)) })} · ` : ''}${TN(ownBlock.length, '{n} session', '{n} sessions')} · ${T('{vol} lifted', { vol: fmtVol(sum(inBlock, workoutVolume)) })}</p></div>
+  const block = `<section class="card block-card"><div class="block-top"><div><p class="eyebrow accent">${T('Current block')}</p><h2><button class="link-h" data-a="blockRename">${esc(blkName(b))}${icon('edit')}</button></h2>
+      <p class="muted">${b.why ? `${esc(T(BLOCK_WHY.find(x => x[0] === b.why)[1]))}${b.load ? ` (${esc(loadName(b.load))})` : ''} · ` : ''}${b.start ? `${T('Since {date}', { date: esc(fmtDateY(b.start)) })} · ` : ''}${TN(ownBlock.length, '{n} session', '{n} sessions')} · ${T('{vol} lifted', { vol: fmtVol(sum(ownBlock, workoutVolume)) })}</p></div>
       <div class="block-btns"><button class="btn" data-a="blockReset">${icon('reset')}${T('Reset progression')}</button>${archived.length ? `<button class="btn ghost" data-a="blockUndo">${icon('undo')}${T('Undo reset')}</button>` : ''}</div></div>
-    <p class="small muted">${T('Starting a new block gives you fresh records and charts for everything, for a new program, after a break or after an injury. To start just one exercise fresh, tap {icon} next to it under Your lifts, or use its ⋯ menu in a workout. Everything stays saved below and in History.', { icon: icon('reset', 'inline') })}</p></section>`;
+    <p class="small muted">${T('Starting a new block gives you fresh records and charts for everything, for a new program, after a break or after an injury. To start just one exercise fresh, pick it below, or use its ⋯ menu in a workout. Everything stays saved below and in History.')}</p><button class="btn sm reset-any" data-a="resetAny">${icon('reset')}${T('Reset one exercise…')}</button></section>`;
   h += `<div class="tiles four">
     <div class="tile"><span>${T('This week')}</span><b>${thisWeek.length}</b><small>${TN(thisWeek.length, 'session', 'sessions')}</small></div>
     <div class="tile"><span>${T('Week streak')}</span><b>${streakWeeks()}</b><small>${T('weeks in a row')}</small></div>
     <div class="tile"><span>${T('Sets this week')}</span><b>${trimNum(sum(thisWeek, workingSets), 1)}</b><small>${T('working sets')}</small></div>
     <div class="tile"><span>${T('Block volume')}</span><b>${esc(fmtVol(sum(ownBlock, workoutVolume)).replace(' ' + U(), ''))}</b><small>${T('{unit} lifted', { unit: U() })}</small></div></div>`;
+  h += feelCard();
+  h += liftsSection(from, Infinity, T('Your lifts this block'));
   h += `<section class="card chart-card"><div class="chart-top"><h3>${T('Weekly volume')}</h3><span class="muted small">${T('last 12 weeks, {unit}', { unit: U() })}</span></div>
     ${chartSlot({ type: 'bars', h: 200, bars: vol.map(v => ({ v: (isLb() ? KG_LB : 1) * sum(v.ws, workoutVolume), label: fmtShort(v.s), tip: `${T('Week of {date}', { date: fmtShort(v.s) })} · ${TN(v.ws.length, '{n} session', '{n} sessions')}` })), fmt: v => compact(v) + ' ' + U(), aria: T('Weekly volume, last 12 weeks'), empty: T('Finish a workout to start this chart.') })}</section>`;
   const ms = muscleSets(workoutsIn(Date.now() - 7 * DAY, Infinity));
@@ -6507,16 +6710,45 @@ VIEWS.progress = function () {
   h += `<section class="card chart-card"><div class="chart-top"><h3>${T('Sets per muscle')}</h3><span class="muted small">${T('last 7 days')}</span></div>
     ${ms.length ? `<div class="mbars">${ms.map(([m, c]) => `<div class="mbar"><span class="mbar-l">${esc(MUSCLES[m])}</span><span class="mbar-t"><span class="band" style="left:${10 / maxM * 100}%;width:${10 / maxM * 100}%"></span><span class="fill" style="width:${c / maxM * 100}%"></span></span><span class="mbar-v">${trimNum(c, 1)}</span></div>`).join('')}</div>
     <p class="muted small">${T('Shaded band: 10 to 20 sets a week, a common range for growth. Sets for helper muscles count as half.')}</p>` : `<p class="chart-empty">${T('No sets in the last 7 days.')}</p>`}</section>`;
-  h += liftsSection(from, Infinity, T('Your lifts this block'));
   const prs = [], kindName = { 'Est. 1RM': T('Est. 1RM'), Heaviest: T('Heaviest'), 'Most reps': T('Most reps'), Longest: T('Longest'), Farthest: T('Farthest') };
-  for (const w of inBlock.slice().reverse()) for (const p of w.prs || []) if (prs.length < 12) prs.push({ w, p });
-  if (prs.length) h += `<section class="section"><h2 class="section-h">${T('Recent records')}</h2><div class="card list-card">${prs.map(({ w, p }) => `<button class="pr-item" data-a="openEx" data-id="${p.exId}">${icon('trophy')}<span><b>${esc(getEx(p.exId).name)}</b><small>${esc(kindName[p.kind] || p.kind)} · ${esc(fmtShort(w.start))}</small></span><span class="num">${esc(fmtSet({ uni: p.uni, exId: p.exId }, p.set))}</span></button>`).join('')}</div></section>`;
+  // an exercise's records of one day on one line: its best set, and everything it beat
+  for (const w of inBlock.slice().reverse()) for (const p of w.prs || []) {
+    const o = prs.find(q => q.w === w && q.p.exId === p.exId);
+    if (o) { if (!o.kinds.includes(p.kind)) o.kinds.push(p.kind); if (p.kind === 'Est. 1RM') o.p = p; } else if (prs.length < 10) prs.push({ w, p, kinds: [p.kind] });
+  }
+  if (prs.length) h += `<section class="section"><h2 class="section-h">${T('Recent records')}</h2><div class="card list-card">${prs.map(({ w, p, kinds }) => `<button class="pr-item" data-a="openEx" data-id="${p.exId}">${icon('trophy')}<span><b>${esc(getEx(p.exId).name)}</b><small>${kinds.map(k => esc(kindName[k] || k)).join(' · ')} · ${esc(fmtShort(w.start))}</small></span><span class="num">${esc(fmtSet({ uni: p.uni, exId: p.exId }, p.set, null, false))}</span></button>`).join('')}</div></section>`;
+  h += weekCard();
+  h += block;
   if (archived.length) h += `<section class="section"><h2 class="section-h">${T('Earlier blocks')}</h2><p class="muted section-sub">${T('Saved progress from before each reset.')}</p><div class="tpl-grid">${archived.map(bk => {
     const [f, t] = blockRange(bk), ws = workoutsIn(f, t);
     return `<button class="tpl-card block-old" data-a="openBlock" data-id="${bk.id}"><span class="tpl-main"><b>${esc(blkName(bk))}</b><span class="muted">${bk.start ? `${esc(fmtShort(bk.start))} – ${esc(fmtShort(t))}` : T('Start – {to}', { to: esc(fmtShort(t)) })}</span><span class="tpl-ex">${TN(ws.length, '{n} session', '{n} sessions')} · ${esc(fmtVol(sum(ws, workoutVolume)))}</span></span>${icon('right', 'chev')}</button>`;
   }).join('')}</div></section>`;
   return h;
 };
+// the top of Progress: everything you've lifted, what that's as heavy as, and the muscles your last four weeks went to
+function storyCard() {
+  const own = mine(state.workouts), dark = darkNow(), heat = bodyHeat(muscleSets(own.filter(w => w.start > Date.now() - 28 * DAY)));
+  const hex = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(), hot = /^#[0-9a-f]{6}$/i.test(hex) ? hex : '#0A84FF';
+  const c = { id: 'sy', hot: [hot, hot], bodyRamp: dark ? [[0, '#050507'], [BD_MID.dark, '#686B75'], [1, '#D2D5DC']] : [[0, '#000000'], [1, '#FFFFFF']] };
+  const body = `<div class="story-body" aria-hidden="true">${['front', 'back'].map(v => cardBody(c, v, heat, 0, 0, 150, BD_BOX, dark ? 'dark' : 'light')).join('')}</div>`;
+  if (!own.length) return `<section class="card story empty"><div class="story-t"><p class="eyebrow accent">${T('Your story so far')}</p><h2>${T('It starts with the first set.')}</h2><p class="muted">${T('Every workout you log adds to this page: what you lifted, how much stronger you got and which muscles did the work.')}</p></div>${body}</section>`;
+  const vol = sum(own, workoutVolume), hrs = sum(own, w => Math.max(0, (w.end || w.start) - w.start)) / 3600e3, recs = sum(own, w => new Set((w.prs || []).map(p => p.exId)).size), heavy = heavyAs(vol), g = blockGains(curBlock())[0];
+  const num = fmtVol(vol).replace(' ' + U(), '');
+  return `<section class="card story"><div class="story-t"><p class="eyebrow accent">${T('Your story so far')}</p>
+      <p class="story-n"><b>${esc(num)}</b> <span>${T('{unit} lifted', { unit: U() })}</span></p>
+      ${heavy ? `<p class="story-as">${esc(heavy)}</p>` : ''}
+      <p class="muted small">${T('Since {date}', { date: esc(fmtDateY(own[0].start)) })}</p></div>${body}
+    <dl class="story-s"><div><dt>${TN(own.length, 'workout', 'workouts')}</dt><dd>${own.length}</dd></div><div><dt>${T('hours trained')}</dt><dd>${trimNum(hrs, hrs < 10 ? 1 : 0)}</dd></div><div><dt>${TN(recs, 'lift bettered', 'lifts bettered')}</dt><dd>${recs}</dd></div></dl>
+    ${g ? `<button class="story-g" data-a="openEx" data-id="${g.id}">${icon('up')}<span>${T('Biggest climb: <b>{name}</b>', { name: esc(getEx(g.id).name) })}<small>${T('Est. 1RM')}</small></span><em dir="ltr">+${Math.round(g.g * 100)}%</em></button>` : ''}</section>`;
+}
+// how your workouts have felt: the last ones as faces, and what they add up to
+function feelCard() {
+  const own = mine(state.workouts).filter(w => w.feel);
+  if (own.length < 3) return '';
+  const ws = own.slice(-12), good = ws.filter(w => w.feel >= 4).length;
+  const said = good === ws.length ? T('You finished every one of them feeling good.') : TN(good, 'You finished {n} of your last {of} feeling good or great.', 'You finished {n} of your last {of} feeling good or great.', { of: ws.length });
+  return `<section class="card feel-card"><h3>${T('How training feels')}</h3><div class="feel-line">${ws.map(w => `<button data-a="openWorkout" data-id="${w.id}" style="--f:${w.feel}" aria-label="${esc(`${fmtDate(w.start)}: ${feelName(w.feel)}`)}">${feelFace(w.feel)}</button>`).join('')}</div><p class="muted">${said}</p></section>`;
+}
 function weekLines() {
   const ws = mine(workoutsIn(weekStart(Date.now()), Infinity));
   const vol = sum(ws, workoutVolume), min = Math.round(sum(ws, w => (w.end || w.start) - w.start) / 60000), streak = streakWeeks();
@@ -6549,9 +6781,8 @@ function liftsSection(from, to, title) {
     const diff = first && last ? last.y - first.y : 0;
     const dtxt = ptsAll.length > 1 && Math.abs(diff) > 1e-6 ? signed(`${diff > 0 ? '+' : '−'}${fmtMetric(m, Math.abs(diff), ex.k)}`) : '';
     const fresh = exResetSince(id);
-    return `<div class="lift-row"><button class="lift" data-a="openEx" data-id="${id}"><span class="lift-n"><b>${esc(ex.name)}</b><small>${fresh ? `${T('Fresh since {date}', { date: esc(fmtShort(fresh)) })} · ` : ''}${TN(count[id], '{n} session', '{n} sessions')} · ${esc(metricsFor(ex.k)[0][1])}</small></span>${sparkline(ptsAll.map(p => p.y))}<span class="lift-v"><b>${esc(best ? fmtMetric(m, best, ex.k) : '—')}</b>${dtxt ? `<small class="${diff > 0 ? 'up' : 'down'}">${esc(dtxt)}</small>` : ''}</span></button>`
-      + `<button class="icon-btn lift-reset ${fresh ? 'on' : ''}" data-a="liftReset" data-id="${id}" aria-label="${T('Reset progression for {name}', { name: esc(ex.name) })}">${icon('reset')}</button></div>`;
-  }).join('')}</div><button class="btn wide reset-any" data-a="resetAny">${icon('reset')}${T('Reset one exercise…')}</button></section>`;
+    return `<div class="lift-row"><button class="lift" data-a="openEx" data-id="${id}"><span class="lift-n"><b>${esc(ex.name)}</b><small>${fresh ? `${T('Fresh since {date}', { date: esc(fmtShort(fresh)) })} · ` : ''}${TN(count[id], '{n} session', '{n} sessions')} · ${esc(metricsFor(ex.k)[0][1])}</small></span>${sparkline(ptsAll.map(p => p.y))}<span class="lift-v"><b>${esc(best ? fmtMetric(m, best, ex.k) : '—')}</b>${dtxt ? `<small class="${diff > 0 ? 'up' : 'down'}">${esc(dtxt)}</small>` : ''}</span></button></div>`;
+  }).join('')}</div></section>`;
 }
 function blockResetSheet() {
   const n = state.blocks.length + 1, pick = { why: 'program', load: 1 };
@@ -6597,7 +6828,7 @@ function blockGains(b) {
     const pts = exSeries(id, 'e1rm', Math.max(f, baselineAt(id, t - 1)), t).filter(p => own.has(p.wid));
     if (pts.length < 2) continue;
     const first = pts[0].y, best = Math.max(...pts.map(p => p.y));
-    if (first > 0 && best > first) out.push({ id, first, best, g: best / first - 1 });
+    if (first > 0 && best > first) out.push({ id, first, best, g: best / first - 1, at: pts[0].x });
   }
   return out.sort((a, b) => b.g - a.g);
 }
@@ -6665,6 +6896,7 @@ VIEWS.settings = function () {
   return `<header class="page-h"><div><p class="eyebrow">${T('Saved on this device')}</p><h1>${T('Settings')}</h1></div></header>
   <nav class="chips set-jump" aria-label="${T('Jump to')}">${[['logging', T('Logging')], ['workout', T('During a workout')], ['look', T('Look')], ['data', T('Your data')], ['install', T('Install on your phone')]].map(([k, l]) => `<button class="chip" data-a="setJump" data-v="${k}">${esc(l)}</button>`).join('')}</nav>
   <div class="card list-card guide-row">
+    ${row(T('Your name'), myName() ? esc(myName()) : T('So the app can say hello. It stays on this device.'), `<button class="btn sm" data-a="setName">${myName() ? T('Change') : T('Add')}</button>`)}
     ${row(T('Guide'), T('A plan that fits you, a tour of the app, the words you’ll see and tips as you go.'), `<button class="btn sm" data-a="openGuide">${icon('info')}${T('Open')}</button>`)}
     ${row(T('What’s new'), T('What changed in the last few updates.'), `<button class="btn sm" data-a="openNews">v${APP_VERSION}</button>`)}
     ${RK ? row(T('Lift ranks'), rankOn() ? T('{standards}, {bw}{age}. Wood to Olympian for each lift, from your bodyweight.', { standards: state.body.sex === 'F' ? T('Women’s standards') : T('Men’s standards'), bw: fmtW(state.body.bw, 1), age: state.body.age ? T(', age {n}', { n: state.body.age }) : '' }) : T('Wood to Olympian for each lift, from your bodyweight. Off: no ranks anywhere.'), rankOn() ? `<div class="btn-pair"><button class="btn sm" data-a="rankSetup">${T('Edit')}</button>${toggle(true, 'rankToggle')}</div>` : toggle(false, 'rankToggle')) : ''}
@@ -6710,7 +6942,7 @@ VIEWS.settings = function () {
     <ol><li>${T('<b>iPhone or iPad:</b> open Lifting Sanity in <b>Safari</b>, tap the <b>Share</b> button, then <b>Add to Home Screen</b>.')}</li><li>${T('<b>Android:</b> open it in Chrome, tap <b>⋮</b>, then <b>Add to Home screen</b> or <b>Install app</b>.')}</li><li>${T('Open it from your Home Screen. It runs full screen and works without internet.')}</li></ol>
     <p class="muted small">${T('Your workouts are stored on this device only, and nobody else can see them: sharing the link shares the app, not your data. Browsers can clear storage for websites you haven’t opened in a while, and the Home Screen app is protected from that. Back up now and then anyway.')}</p>
   </div>
-  <p class="muted small center">Lifting Sanity 1.3 · ${TN(LIB.length, '{n} exercise', '{n} exercises')} · ${storageOK ? T('saving to this device') : T('storage blocked')}</p>
+  <p class="muted small center">Lifting Sanity 1.3 · ${TN(LIB.length, '{n} exercise', '{n} exercises', { n: LIB.length.toLocaleString(LOC) })} · ${storageOK ? T('saving to this device') : T('storage blocked')}</p>
   <p class="muted small center credits">${T('Illustrations: {repdb} and {everkinetic} (Greg Priday, CC BY-SA 4.0)', { repdb: `<a href="https://repdb.co" target="_blank" rel="noopener">${T('Exercise data by RepDB (repdb.co)')}</a>`, everkinetic: '<a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a>' })} · ${T('Instructions: {dataset} (MIT)', { dataset: '<a href="https://github.com/hasaneyldrm/exercises-dataset" target="_blank" rel="noopener">exercises-dataset</a>' })} · ${T('Body drawings: {lib} (MIT)', { lib: '<a href="https://github.com/crmapache/js-rich-body-highlighter" target="_blank" rel="noopener">js-rich-body-highlighter</a>' })}</p>
   <p class="muted small center fit-info" id="fitInfo" lang="en" dir="ltr">${(screenGap(), fitLine())}</p>`;
 };
@@ -6718,6 +6950,14 @@ VIEWS.settings = function () {
 // kept on the device, not in your data, so a restored backup doesn't bring old notes back
 const NEWS_KEY = 'liftingsanity:seen-version';
 const CHANGELOG = [
+  { v: 58, items: [
+    ['dumbbell', 'Your week on a barbell', 'Every workout slides a plate onto each side of the bar at the top of Train. Outlines show what’s left of your week’s goal, and the collars go on when you reach it.'],
+    ['flame', 'It knows how you’re doing', 'Train greets you with a line from your own training: a lift that’s climbing, a record to build on, a rest day, a welcome after a break. Add your name in Settings if you like; it stays on this device.'],
+    ['check', 'How did it feel?', 'One tap on a face when you finish, and the words that fit. History shows it like a diary, and Progress shows how training has been feeling.'],
+    ['chart', 'Your story so far', 'Progress opens with everything you’ve lifted, what it’s as heavy as and your biggest climb. Starting fresh moved to the end of the page.'],
+    ['play', 'Today comes first', 'Today’s workout and your last session are at the top of Train, and ready-made plans fold away once you have a split. Exercises opens with the ones you do.'],
+    ['repeat', 'Small things, put right', 'Starting your last session moves your split on. Sample workouts no longer count as yours and clear when you finish your first workout. Last time’s sets show in full, and the rest timer says the next set’s weight and reps.'],
+  ] },
   { v: 57, items: [
     ['repeat', 'Pick up where you left off', 'Your last session sits near the top of Train: one tap starts it with the same exercises, sets, weights and reps, to build on from there. Do it again in History does the same.'],
     ['edit', 'A template that catches up', 'When your last session did more than its template (an exercise added, a set more, another order), Train suggests taking it into the template. Exercises you skipped stay in it.'],
@@ -6943,7 +7183,7 @@ async function saveBlob(blob, name, title) {
 function csvText() {
   const q = v => { const t = v == null ? '' : String(v); return /[",\n\r]/.test(t) || /^[=+\-@]/.test(t) ? `"${(/^[=+\-@]/.test(t) ? "'" : '') + t.replace(/"/g, '""')}"` : t; };
   const pad = n => String(n).padStart(2, '0'), when = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-  const rows = [['Date', 'Workout', 'Exercise', 'Set', 'Type', `Weight (${isLb() ? 'lb' : 'kg'})`, 'Reps', state.settings.effort === 'rpe' ? 'RPE' : 'RIR', 'Side', 'Seconds', 'Distance', 'Distance unit', 'Note']];
+  const rows = [['Date', 'Workout', 'Exercise', 'Set', 'Type', `Weight (${isLb() ? 'lb' : 'kg'})`, 'Reps', state.settings.effort === 'rpe' ? 'RPE' : 'RIR', 'Side', 'Seconds', 'Distance', 'Distance unit', 'Note', 'Felt (1 to 5)']];
   for (const w of mine(state.workouts).sort((a, b) => a.start - b.start)) for (const x of w.ex) {
     const e = getEx(x.exId), k = e.k;
     let n = 0;
@@ -6953,7 +7193,7 @@ function csvText() {
       rows.push([when(w.start), w.name || '', e.en || e.name, n, (SET_TYPES[st.t] || SET_TYPES.N).label,
         hasWeight(k) && st.w != null ? dispW(st.w) : '', hasReps(k) && st.r != null ? st.r : '',
         st.rir != null && hasReps(k) ? (state.settings.effort === 'rpe' ? 10 - st.rir : st.rir) : '', st.side || '',
-        hasTime(k) && st.sec ? st.sec : '', hasDist(k) && st.dist ? dispDist(st.dist, k) : '', hasDist(k) && st.dist ? (k === 'wdist' ? (isLb() ? 'yd' : 'm') : (isLb() ? 'mi' : 'km')) : '', n === 1 ? (x.note || '') : '']);
+        hasTime(k) && st.sec ? st.sec : '', hasDist(k) && st.dist ? dispDist(st.dist, k) : '', hasDist(k) && st.dist ? (k === 'wdist' ? (isLb() ? 'yd' : 'm') : (isLb() ? 'mi' : 'km')) : '', n === 1 ? (x.note || '') : '', w.feel || '']);
     }
   }
   return '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
@@ -7066,6 +7306,7 @@ const ACT = {
   toastAct: () => { const a = toast.action; $('#toast').classList.remove('in'); if (a) a.fn(); },
   resume: () => { ui.woHidden = false; renderWorkout(); wake(true); },
   nextOpen: () => { ui.nextOpen = !ui.nextOpen; render(); },
+  plansOpen: () => showPlans(),
   // a new language takes effect on a fresh start of the page (everything is drawn in it from the beginning)
   openGuide: () => guideSheet(),
   tipDone: b => { (state.flags.tipSeen = state.flags.tipSeen || {})[b.dataset.id] = 1; save(); render(); renderWorkout(); },
@@ -7285,7 +7526,6 @@ const ACT = {
   libNew: () => customExerciseSheet(null, ui.lib.q, id => exerciseSheet(id)),
   openEx: b => exerciseSheet(b.dataset.id),
   planReview: b => { const sp = state.splits.find(s => s.id === b.dataset.id); if (sp) planReview(sp); },
-  liftReset: b => { const id = b.dataset.id; if (exResetSince(id)) menuSheet(getEx(id).name, [[T('Reset again from today'), 'reset', () => resetExercise(id)], [T('Undo the last reset'), 'undo', () => { undoExReset(id); toast(T('Last reset undone.')); }]]); else resetExercise(id); },
   resetAny: () => pickExercises({ single: true, title: T('Reset which exercise?'), onPick: ([id]) => resetExercise(id) }),
   // progress
   blockReset: () => blockResetSheet(),
@@ -7335,6 +7575,7 @@ const ACT = {
   rankAll: () => ranksSheet(),
   rankPromoOff: () => { state.flags.rankPromoOff = 1; save(); render(); },
   rankToggle: () => { if (rankOn()) { state.settings.ranks = false; save(); render(); } else if (state.body && state.body.bw > 0) { state.settings.ranks = true; save(); render(); } else rankSetup(); },
+  setName: () => inputSheet({ title: T('Your name'), label: T('What should the app call you?'), value: myName(), placeholder: T('Your first name'), onOk: v => { const n = String(v || '').trim().slice(0, 24); if (n) state.settings.name = n; else delete state.settings.name; save(); render(); } }),
   setStyle: b => { state.settings.style = b.dataset.v; applyTheme(); save(); render(); renderWorkout(); },
   setFigure: b => { state.settings.figure = b.dataset.v; bodySprite(); save(); render(); renderWorkout(); },
   tgl: b => { const k = b.dataset.k; state.settings[k] = !state.settings[k]; save(); render(); if (k === 'wake') wake(state.settings.wake); },
@@ -7354,7 +7595,7 @@ const ACT = {
     actions: { ok: (b, def) => { const t = $('#pasteBox', def.el).value; closeSheet(def); importText(t); } }
   }),
   demoOn: () => loadSamples(),
-  demoOff: () => { state.workouts = state.workouts.filter(w => !w.demo); recalcPRs(); save(true); render(); toast(T('Sample workouts removed.')); },
+  demoOff: () => { dropSamples(); render(); toast(T('Sample workouts removed.')); },
   eraseAll: () => confirmSheet({
     title: T('Erase everything?'), text: T('All workouts, templates, splits and settings on this device are deleted. Type <b>ERASE</b> to confirm.'),
     extra: `<label class="field"><span class="sr">${T('Type ERASE')}</span><input id="eraseBox" autocomplete="off" autocapitalize="characters"></label>`,

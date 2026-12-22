@@ -103,6 +103,8 @@
 [data-style="y2k"] .exc { --win: "EXERCISE_MODULE.DLL"; --y2k-pt: 18px; }
 [data-style="y2k"] .week { --win: "WEEK.LOG ─ 週"; }
 [data-style="y2k"] .hist-card { --win: "SESSION.DAT"; }
+[data-style="y2k"] .story { --win: "STORY.LOG ─ 記録"; }
+[data-style="y2k"] .feel-card { --win: "MOOD.DAT ─ 気分"; }
 [data-style="y2k"] .tpl-card { --win: "TEMPLATE.CFG"; }
 [data-style="y2k"] .prog { --win: "PROGRAM.INI"; }
 [data-style="y2k"] .sci { --win: "BIOMECH_ANALYSIS.EXE ─ 解析"; }

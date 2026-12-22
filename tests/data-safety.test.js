@@ -41,6 +41,7 @@ const day = 864e5;
 
   // deleting a template from inside the split editor, then saving the split
   t = await open(); pages.push(t);
+  await t.click('[data-a="plansOpen"]', 400);
   await t.click('[data-a="planF"][data-k="all"]', 300).catch(() => {});
   await t.click('[data-a="planOpen"][data-id="ppl"]', 600);
   await t.inSheet('[data-a="use"]', 900);
