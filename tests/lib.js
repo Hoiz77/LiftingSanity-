@@ -31,7 +31,7 @@ let browser = null, site = null;
 // every page error so far, with where it happened, for a test that stops before it can report them
 const seen = [];
 async function open(o = {}) {
-  if (!browser) browser = await (ENGINE === 'webkit' ? webkit : chromium).launch();
+  if (!browser) browser = await (ENGINE === 'webkit' ? webkit : chromium).launch(o.gl && ENGINE !== 'webkit' ? { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] } : {});
   if (!site) { site = await serve(); module.exports.__site = site; }
   const ctx = await browser.newContext({
     viewport: { width: o.width || 390, height: o.height || 844 }, isMobile: o.width ? o.width < 700 : true, hasTouch: true, deviceScaleFactor: 1,
@@ -42,6 +42,8 @@ async function open(o = {}) {
   const p = await ctx.newPage();
   p.setDefaultTimeout(5000);
   const errors = [];
+  // `gl: true` draws the live 3D body in software. The app only does that with a graphics chip, so it's told there is one
+  if (o.gl) await p.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, a) { if (a) { a = { ...a }; delete a.failIfMajorPerformanceCaveat; } return get.call(this, k, a); }; const P = WebGL2RenderingContext.prototype, par = P.getParameter; P.getParameter = function (n) { return n === 37446 ? 'Test GPU' : par.call(this, n); }; });
   p.on('pageerror', e => { errors.push(e.message); seen.push(`${e.message}${e.stack ? '\n' + e.stack.split('\n').slice(0, 4).join('\n') : ''}`); });
   // the web fonts load only when a test asks (they need the internet); the hosted exercise pictures are left out
   if (!o.fonts) await p.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());

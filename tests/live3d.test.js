@@ -1,0 +1,24 @@
+// The live 3D body, drawn in software here (far slower than a phone): it loads once, takes the place of the pictures in an
+// exercise's details, and when it can't keep up it hands back to the pictures by itself; a second time it's switched off,
+// and Settings turns it on again
+const { open, report } = require('./lib');
+(async () => {
+  const r = report('Live 3D');
+  const t = await open({ gl: true, settings: { theme: 'dark' } }), p = t.p;
+  p.setDefaultTimeout(20000);
+  r.ok(await t.ev('b3Can()') && await t.ev('r3Can()'), 'with a graphics chip the live body is on');
+  const until = (code, ms) => (async () => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await t.ev(code)) return Date.now() - t0; await p.waitForTimeout(250); } return 0; })();
+  await t.ev(`exerciseSheet('barbell-bench-press')`);
+  r.ok(await until(`!!document.querySelector('.sheet-wrap.in .b3.live, .sheet-wrap.in [data-b3].live')`, 25000), 'an exercise’s details: the model loads and takes the picture’s place', await t.ev('B3.st'));
+  r.ok(await t.ev(`!!B3.E && B3.E.mo.name === 'bench'`), 'doing that exercise', await t.ev('B3.E && B3.E.mo.name'));
+  r.ok(await until(`B3.st === 'fail'`, 30000), 'too slow to be any use: it lets go by itself', await t.ev('B3.st'));
+  const after = await t.ev(`({ cv: document.querySelectorAll('canvas.b3-cv').length, pic: !!document.querySelector('.sheet-wrap.in [data-b3] .b3-stage img, .sheet-wrap.in [data-b3] .b3-stage svg'), on: state.settings.live3d !== false, n: localStorage.getItem(B3_SLOW) })`);
+  r.ok(!after.cv && after.pic && after.on && after.n === '1', 'and the pictures are back, for this visit only', after);
+  await t.ev(`b3Tired('body')`); await p.waitForTimeout(400);
+  r.ok((await t.state()).settings.live3d === false && /slow on this phone/.test(await t.text('#toast') || ''), 'a second time, it’s switched off and says so', await t.text('#toast'));
+  await t.ev('closeAllSheets()'); await p.waitForTimeout(500); await t.tab('settings');
+  await t.ev(`[...document.querySelectorAll('[data-a="setLive"]')].find(b => b.dataset.v === 'on').click()`); await p.waitForTimeout(300);
+  r.ok(await t.ev(`state.settings.live3d === true && b3Can() && localStorage.getItem(B3_SLOW) === null`), 'Settings turns it back on, counting from zero');
+  await t.ev(`(() => { state.settings.live3d = false; save(); b3Drop(); r3Drop(); })()`);
+  await r.done(t);
+})();

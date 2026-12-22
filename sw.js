@@ -1,13 +1,15 @@
 /* Lifting Sanity offline helper: keeps the app on the device so it opens at the gym without signal.
    Your workouts live in the app's own storage, not in this cache. */
-const CACHE = 'liftingsanity-v58';
+const CACHE = 'liftingsanity-v70';
 // exercise illustrations and fonts live in their own caches so app updates don't throw them away
 const ART = 'liftingsanity-art';
 const FONTS = 'liftingsanity-fonts';
-const SHELL = ['./', 'index.html', 'i18n.js', 'ar.js', 'ar-names.js', 'app.js', 'exercises.js', 'library-extra.js', 'visuals.js', 'science.js', 'ranks.js', 'body.js', 'y2k.css', 'steps.json', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const SHELL = ['./', 'index.html', 'i18n.js', 'ar.js', 'ar-names.js', 'app.js', 'exercises.js', 'library-extra.js', 'visuals.js', 'science.js', 'ranks.js', 'body.js', 'moves.js', 'body3d.js', 'rank3d.js', 'y2k.css', 'steps.json', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
-// the body in the muscle pictures: kept with the illustrations, fetched once and then only when missing
-const BODY = ['male', 'female'].flatMap(s => ['front', 'back'].flatMap(v => ['dark', 'light'].map(m => `art/body/${s}-${v}-${m}.webp`)));
+// the body in the muscle pictures, the end of a workout and the ranks: kept with the illustrations, fetched once and then only when missing. A picture or model
+// in art/ that changes gets a new file name, as a saved one is never asked for again
+const BODY = ['man', 'female'].flatMap(s => ['front', 'back'].flatMap(v => ['dark', 'light', 'lit'].map(m => `art/body/${s}-${v}-${m}.webp`)))
+  .concat('art/body/gold.webp', 'art/body/bar.webp', Array.from({ length: 9 }, (_, i) => [`art/rank/${i}.webp`, `art/rank/${i}s.webp`]).flat());
 
 self.addEventListener('install', e => {
   // straight from the server, not the browser's own cache: a new version must never be saved with old files mixed in
@@ -22,6 +24,9 @@ self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
       .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== ART && k !== FONTS).map(k => caches.delete(k))))
+      // pictures no version uses any more
+      .then(() => caches.open(ART)).then(c => c.keys().then(ks => Promise.all(ks.filter(r => /\/art\/body\/male-/.test(r.url)).map(r => c.delete(r)))))
+      .catch(() => {})
       .then(() => self.clients.claim())
   );
 });

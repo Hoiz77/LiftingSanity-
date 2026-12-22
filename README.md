@@ -172,8 +172,11 @@ Your workouts are saved on each device itself, not online, so the iPad and the i
 | `visuals.js` | Which illustration goes with each exercise, and whether it is exact or similar |
 | `art/ek/` | Everkinetic line drawings (CC BY-SA 4.0, see its README) |
 | `science.js` | Movement patterns, the mechanics model, ratings and the studies |
-| `ranks.js` | Lift ranks: the standards from OpenPowerlifting, age factors, which exercise is measured against what, and the emblems |
-| `body.js`, `art/body/` | The body in the muscle pictures: each muscle's outline, and the shaded renders it's drawn on (a man and a woman, front and back, for light and dark) |
+| `ranks.js` | Lift ranks: the standards from OpenPowerlifting, age factors, and which exercise is measured against what |
+| `rank3d.js`, `art/rank/` | The nine 3D ranks: the live ones you can spin and play with, and their still pictures |
+| `body3d.js`, `art/3d/` | The 3D body: the engine that draws and moves it (WebGL 2, no library), and the models. Loaded the first time it's needed |
+| `moves.js`, `art/m/` | Which 3D movement shows an exercise, and the two pictures of each movement |
+| `body.js`, `art/body/` | The body in the muscle pictures: each muscle's outline, and the shaded renders it's drawn on (a man and a woman, front and back, for light, dark and stage light) |
 | `y2k.css` | The optional Y2K style |
 | `library-extra.js` | About 1,200 more exercises, made from [exercises-dataset](https://github.com/hasaneyldrm/exercises-dataset) |
 | `steps.json` | Step-by-step how-to instructions, loaded the first time you open an exercise's details |
@@ -192,6 +195,8 @@ Studies cited in the app (exercise details, plan review, the plans and the guide
 
 Lift rank standards: [OpenPowerlifting](https://www.openpowerlifting.org) meet data (public domain), fitted as described in [How ranks are worked out](#how-ranks-are-worked-out).
 
-The body in the muscle pictures is drawn on the shaded anatomy renders from [js-rich-body-highlighter](https://github.com/crmapache/js-rich-body-highlighter) (MIT License, © 2026 js-rich-body-highlighter contributors; the notice is in `body.js`), cropped and made smaller in `art/body/`. The outlines of each muscle on them are this app's own: each was grown from marks placed inside the muscle until it met its neighbours on the render's own muscle lines.
+The 3D body (`art/3d/body.bin`, `art/3d/rig.bin`) and every picture made from it (`art/m/`, `art/body/man-*`, `art/body/gold.webp`) use muscle anatomy adapted from [Z-Anatomy](https://www.z-anatomy.com) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), which builds on [BodyParts3D](https://lifesciencedb.jp/bp3d/) (© The Database Center for Life Science, [CC BY-SA 2.1 Japan](https://creativecommons.org/licenses/by-sa/2.1/jp/)). The body, head and skeleton start from [MakeHuman](https://github.com/makehumancommunity/makehuman) (CC0). They were resculpted, posed and lit for this app (for training, not a medical reference), and are shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+The woman in the muscle pictures is drawn on the shaded anatomy renders from [js-rich-body-highlighter](https://github.com/crmapache/js-rich-body-highlighter) (MIT License, © 2026 js-rich-body-highlighter contributors; the notice is in `body.js`), cropped and made smaller in `art/body/`. The outlines of each muscle on them are this app's own: each was grown from marks placed inside the muscle until it met its neighbours on the render's own muscle lines.
 
 Exercise names, muscles and equipment in `library-extra.js` and the instructions in `steps.json` come from [hasaneyldrm/exercises-dataset](https://github.com/hasaneyldrm/exercises-dataset) (MIT License). That dataset's images and GIFs belong to Gym visual and are licensed separately, so they are not included; the app draws its own muscle maps and lets you add your own photos.

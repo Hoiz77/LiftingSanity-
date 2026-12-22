@@ -239,6 +239,7 @@ const ICONS = {
   up: 'M6 15l6-6 6 6',
   timer: 'M12 6a8 8 0 1 0 0 16a8 8 0 1 0 0-16M12 10v4M10 2.5h4M18.5 6.5l1.5-1.5',
   play: 'M8 5.5v13l10.5-6.5z',
+  pause: 'M7.5 5.5h3v13h-3zM13.5 5.5h3v13h-3z',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   edit: 'M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4',
   order: 'M8 5v14M8 5L5 8M8 5l3 3M16 19V5M16 19l-3-3M16 19l3-3',
@@ -285,9 +286,10 @@ const icon = (n, cls = '') => `<svg class="i i-${n} ${THICK.has(n) ? 'thick ' : 
 const BD = window.LS_BODY || { w: 513, h: 986, male: { front: {}, back: {} }, female: { front: {}, back: {} } };
 const BD_BOX = `0 0 ${BD.w} ${BD.h}`;
 const figSex = () => state.settings.figure || (state.body && state.body.sex === 'F' ? 'female' : 'male');
-const bodyImg = (view, src, sex = figSex()) => `art/body/${sex}-${view}-${src}.webp`;
-// each render's middle grey: the dark render is for dark backgrounds, the light one for light
-const BD_MID = { dark: 0.46, light: 0.62 };
+const bodyImg = (view, src, sex = figSex()) => `art/body/${sex === 'male' ? 'man' : sex}-${view}-${src}.webp`;
+// each render's middle grey: the dark render is for dark backgrounds, the light one for light. "lit" is the picture of the
+// muscles alone, as they are when lit: soft towards every edge, brightest in the belly
+const BD_MID = { dark: 0.46, light: 0.62, lit: 0.36 };
 // a colour filter that lays colours over the render's dark to light: stops are [0…1, '#hex']
 const LUM = '0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0 0 0 1 0';
 function rampFilter(id, stops) {
@@ -301,22 +303,19 @@ function rampFilter(id, stops) {
   }
   return `<filter id="${id}" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feColorMatrix values="${LUM}"/><feComponentTransfer>${['R', 'G', 'B'].map((n, j) => `<feFunc${n} type="table" tableValues="${ch[j].join(' ')}"/>`).join('')}</feComponentTransfer></filter>`;
 }
-// a muscle in one colour: deep in the lines between muscles, the colour itself in the middle, near white where it catches the light
-// a worked muscle keeps its shape: the colour sits at the render's middle grey, and the shades either side of it are
-// pulled apart (deeper in the folds, lighter on the bellies), so the fibres and edges still read through the colour
-const hitRamp = (c, src) => { const m = BD_MID[src]; return [[0, mixHex(c, '#000000', 0.9)], [Math.max(0.05, m - 0.2), mixHex(c, '#000000', 0.5)], [m, c], [Math.min(0.95, m + 0.17), mixHex(c, '#FFFFFF', 0.36)], [1, mixHex(c, '#FFFFFF', 0.82)]]; };
+// a lit muscle in one colour, exactly as the live 3D body lights it (measured from it), from the lines between its fibres
+// to where it catches the light
+const HIT_RAMP = [[0, -.31, .05], [.1, -.21, .09], [.2, -.11, .12], [.3, -.04, .17], [.4, 0, .22], [.5, 0, .29], [.6, 0, .36], [.7, 0, .43], [.8, 0, .5], [.9, 0, .57], [1, 0, .64]];
+const hitRamp = c => HIT_RAMP.map(([t, dark, white]) => [t, mixHex(mixHex(c, '#000000', -dark), '#FFFFFF', white)]);
 // a muscle plated in a rank's metal (its light, middle and dark shades)
-const metalRamp = (t, src) => [[0, mixHex(t.c[2], '#000000', 0.6)], [BD_MID[src] * 0.55, t.c[2]], [BD_MID[src], t.c[1]], [Math.min(0.92, BD_MID[src] + 0.24), t.c[0]], [1, '#FFFFFF']];
-// a muscle's outline, softened: the colour fades out at its edges instead of stopping at a hard line
-const softFilter = (id, sd) => `<filter id="${id}" filterUnits="userSpaceOnUse" x="-40" y="-40" width="${BD.w + 80}" height="${BD.h + 80}"><feGaussianBlur stdDeviation="${sd}"/></filter>`;
-const softMask = (id, inner, f) => `<mask id="${id}" maskUnits="userSpaceOnUse" x="-40" y="-40" width="${BD.w + 80}" height="${BD.h + 80}"><g fill="#FFFFFF" filter="url(#${f})">${inner}</g></mask>`;
-// a soft glow in the painted muscles' own colour, for the bigger pictures
-const glowFilter = (id, sd = 5) => `<filter id="${id}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${sd}" result="b"/><feColorMatrix in="b" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 .5 0" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
+const metalRamp = t => [[0, mixHex(t.c[2], '#000000', 0.6)], [BD_MID.lit * 0.5, t.c[2]], [BD_MID.lit, t.c[1]], [BD_MID.lit + 0.3, t.c[0]], [1, '#FFFFFF']];
+// the light a worked muscle throws around itself: its own colour, twice blurred
+const haloFilter = id => `<filter id="${id}" filterUnits="userSpaceOnUse" x="-60" y="-60" width="${BD.w + 120}" height="${BD.h + 120}" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="9" result="a"/><feGaussianBlur in="SourceGraphic" stdDeviation="26" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="a"/></feMerge></filter>`;
 // how the pictures look: Clean shows the light render on a light tile, the main muscle red and the helpers blue; Y2K the
 // dark one, tinted navy, on navy, with its two neons
 let figLookNow = null;
 function figLook() {
-  if (styleNow() !== 'y2k') return { src: 'light', base: null, hit: '#FF3B30', hit2: '#5B7CFA' };
+  if (styleNow() !== 'y2k') return { src: 'light', base: null, hit: '#E01810', hit2: '#3A66FF' };
   const tk = tokens('y2k', userPal('y2k'), 'dark');
   return { src: 'dark', base: [[0, tk['--well']], [BD_MID.dark, tk['--y-fig-m']], [1, mixHex(tk['--cobalt'], '#FFFFFF', 0.5)]], hit: tk['--magenta'], hit2: tk['--cyan'] };
 }
@@ -326,15 +325,12 @@ function bodySprite() {
   const L = figLookNow = figLook(), sex = figSex();
   let el = $('#bd-sprite');
   if (!el) { document.body.insertAdjacentHTML('afterbegin', '<svg id="bd-sprite" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"></svg>'); el = $('#bd-sprite'); }
-  el.innerHTML = `<defs>${['front', 'back'].map(v => `<image id="bd-${v}" href="${bodyImg(v, L.src, sex)}" width="${BD.w}" height="${BD.h}"/>${Object.entries(BD[sex][v]).map(([k, d]) => `<path id="bm-${v}-${k}" d="${d}"/>`).join('')}`).join('')}
-    ${rampFilter('bd-base', L.base || [[0, '#2F3138'], [BD_MID.light - 0.2, '#7B7F89'], [BD_MID.light, '#A9ACB4'], [BD_MID.light + 0.2, '#DDDFE4'], [1, '#FFFFFF']])}${rampFilter('bd-hit', hitRamp(L.hit, L.src))}${rampFilter('bd-hit2', hitRamp(L.hit2, L.src))}${glowFilter('bd-glow')}${softFilter('bd-soft', 4)}
-    <filter id="bd-edge" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="1.2"/></filter>
+  el.innerHTML = `<defs>${['front', 'back'].map(v => `<image id="bd-${v}" href="${bodyImg(v, L.src, sex)}" width="${BD.w}" height="${BD.h}"/><image id="bl-${v}" href="${bodyImg(v, 'lit', sex)}" width="${BD.w}" height="${BD.h}"/>${Object.entries(BD[sex][v]).map(([k, d]) => `<path id="bm-${v}-${k}" d="${d}"/>`).join('')}`).join('')}
+    ${rampFilter('bd-base', L.base || [[0, '#1D1F25'], [.18, '#343740'], [.34, '#535763'], [.5, '#70727E'], [.62, '#8A8C96'], [.74, '#ABACB4'], [.9, '#CECFD4'], [1, '#E6E7EA']])}${rampFilter('bd-hit', hitRamp(L.hit))}${rampFilter('bd-hit2', hitRamp(L.hit2))}${haloFilter('bd-halo')}
     <path id="bd-heart" d="M282 268c-15-11-28-21-28-34 0-9 7-15 15-15 6 0 10 3 13 8 3-5 7-8 13-8 8 0 15 6 15 15 0 13-13 23-28 34z"/></defs>`;
   // the key under an exercise's pictures uses the same two colours
   document.documentElement.style.setProperty('--bd-hit', L.hit);
   document.documentElement.style.setProperty('--bd-hit2', L.hit2);
-  document.documentElement.style.setProperty('--bd-rim', mixHex(L.hit, '#FFFFFF', 0.5));
-  document.documentElement.style.setProperty('--bd-rim2', mixHex(L.hit2, '#FFFFFF', 0.5));
 }
 const BACK_VIEW = new Set(['lats', 'upperback', 'traps', 'lowerback', 'reardelts', 'triceps', 'hamstrings', 'glutes', 'calves', 'abductors']);
 const LOWER_BODY = new Set(['quads', 'hamstrings', 'glutes', 'calves', 'adductors', 'abductors']);
@@ -351,34 +347,30 @@ function figMuscles(ex) {
   return { main: [ex.m], help: [...new Set(helpers)].filter(m => m !== ex.m) };
 }
 let figN = 0;
-// the soft-edged masks the pictures paint through, one per view and set of muscles, made the first time they're needed and
+// the outlines the pictures light up inside, one per view and set of muscles, made the first time they're needed and
 // shared by every picture (they draw whichever build is chosen, as they point at the outlines in the shared drawing)
-const bodyMasks = new Set();
-function bodyMask(view, keys) {
+const bodyClips = new Set();
+function bodyClip(view, keys) {
   const id = `bdm-${view}-${keys.join('-')}`;
-  if (!bodyMasks.has(id)) {
+  if (!bodyClips.has(id)) {
     let el = $('#bd-masks');
     if (!el) { document.body.insertAdjacentHTML('afterbegin', '<svg id="bd-masks" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs></defs></svg>'); el = $('#bd-masks'); }
-    el.firstChild.insertAdjacentHTML('beforeend', softMask(id, keys.map(k => `<use href="#bm-${view}-${k}"/>`).join(''), 'bd-soft'));
-    bodyMasks.add(id);
+    el.firstChild.insertAdjacentHTML('beforeend', `<clipPath id="${id}">${keys.map(k => `<use href="#bm-${view}-${k}"/>`).join('')}</clipPath>`);
+    bodyClips.add(id);
   }
   return id;
 }
-// one view of the body with an exercise's muscles: the main one in full colour, the helpers in the second colour; big ones glow
-// The big pictures let the rest of the body step back a little so the worked muscles stand out, and give each worked
-// muscle a soft rim of light; the exercise details' map (key) also gives each muscle a layer of its own (data-m), so the
-// key under it can light one up. Small pictures stay as plain as possible (there are hundreds in a list)
+// one view of the body with an exercise's muscles lit: the main one in red, the helpers in blue, melting out at the edges as
+// the live body does. In the big pictures the rest of the body steps back a shade and the lit muscles throw their light
+// around them, and in the exercise's details (key) each muscle is a layer of its own (data-m), so the key can light one up
 function figure(view, ex, crop, big, key) {
-  const { main, help } = figMuscles(ex), P = BD[figSex()][view];
+  const { main, help } = figMuscles(ex), P = BD[figSex()][view], L = figLookNow || figLook();
   const mk = main.filter(k => P[k]), hk = help.filter(k => P[k]);
-  const layer = (keys, two) => `<g${key ? ` data-m="${keys[0]}"` : ''} mask="url(#${bodyMask(view, keys)})"${two ? ' opacity=".92"' : ''}><use href="#bd-${view}" filter="url(#${two ? 'bd-hit2' : 'bd-hit'})"/></g>`;
-  const rim = (keys, two) => `<g${key ? ` data-m="${keys[0]}"` : ''} fill="none" stroke="var(--bd-${two ? 'rim2' : 'rim'})" stroke-width="${two ? 1 : 1.5}" stroke-opacity="${two ? 0.7 : 0.95}" filter="url(#bd-edge)">${keys.map(k => `<use href="#bm-${view}-${k}" vector-effect="non-scaling-stroke"/>`).join('')}</g>`;
-  const heart = ex.m === 'cardio' && view === 'front' ? `<use href="#bd-heart" fill="${(figLookNow || figLook()).hit}"${big ? ' filter="url(#bd-glow)"' : ''}/>` : '';
-  const each = (keys, two) => key ? keys.map(k => layer([k], two)).join('') : layer(keys, two);
-  const helpers = !hk.length ? '' : each(hk, true) + (!big ? '' : key ? hk.map(k => rim([k], true)).join('') : rim(hk, true));
-  const mains = !mk.length ? '' : big ? `<g filter="url(#bd-glow)">${each(mk)}</g>${key ? mk.map(k => rim([k])).join('') : rim(mk)}` : layer(mk);
+  const layer = (keys, two) => `<g${key ? ` data-m="${keys[0]}"` : ''}>${big ? `<g filter="url(#bd-halo)" fill="${two ? L.hit2 : L.hit}" opacity=".42">${keys.map(k => `<use href="#bm-${view}-${k}"/>`).join('')}</g>` : ''}<g clip-path="url(#${bodyClip(view, keys)})"><use href="#bl-${view}" filter="url(#${two ? 'bd-hit2' : 'bd-hit'})"/></g></g>`;
+  const paint = (keys, two) => !keys.length ? '' : key ? keys.map(k => layer([k], two)).join('') : layer(keys, two);
+  const heart = ex.m === 'cardio' && view === 'front' ? `<use href="#bd-heart" fill="${L.hit}"/>` : '';
   const recede = styleNow() === 'y2k' || big ? ' filter="url(#bd-base)"' : '';
-  return `<svg viewBox="${CROPS[figSex()][crop]}" aria-hidden="true"><use href="#bd-${view}"${recede}/>${helpers}${mains}${heart}</svg>`;
+  return `<svg viewBox="${CROPS[figSex()][crop]}" aria-hidden="true"><use href="#bd-${view}"${recede}/>${paint(hk, true)}${paint(mk)}${heart}</svg>`;
 }
 // the key under the big body map: the main muscle and its helpers, each a button that lights it up on the body
 function muscleKey(ex) {
@@ -399,27 +391,39 @@ function hlMuscle(b) {
   for (const c of root.querySelectorAll('[data-a="hlMuscle"]')) c.setAttribute('aria-pressed', String(on && c === b));
   if (on) map.dataset.hl = m; else delete map.dataset.hl;
   for (const g of map.querySelectorAll('g[data-m]')) g.classList.toggle('lit', on && g.dataset.m === m);
+  b3Light(on ? m : '');
   haptic();
 }
-/* ----- exercise illustrations: RepDB free tier (repdb.co), loaded from RepDB's own published copy ----- */
-const VIS = window.LS_VISUALS || { base: '', map: {} };
-const artFailed = new Set();
-// picture URLs for an exercise: [start, finish], or one for a held position; null when there is none
-const artRaw = exId => { const r = VIS.map[exId]; return Array.isArray(r) ? r[0] : r; };
-function artOf(exId) {
-  const v = artRaw(exId);
-  if (!v || artFailed.has(exId)) return null;
-  if (v.startsWith('ek:')) return v.slice(3).split(' ').map(n => VIS.ek + n + '.svg');
-  const names = v[0] === '=' ? [v.slice(1)] : v.includes(' ') ? v.split(' ') : [v + '-start', v + '-peak'];
-  return names.map(n => VIS.base + n + '.webp');
+/* ----- exercise pictures: the app's own 3D body doing the movement (moves.js), a start and a finish for each ----- */
+const MOVES = window.LS_MOVES || { find: () => '', ALL: {}, same: () => false };
+const artFailed = new Set(), moveMemo = new Map();
+// the movement that shows an exercise: its key, name and cue, its pictures (none for a main muscle there are no pictures
+// for), and whether it's exactly this exercise or a close one. null when no movement fits: then the body stands, lit up
+function moveOf(exId) {
+  const ex = getEx(exId), key = `${exId}|${ex.en || ex.name}|${ex.m}|${ex.eq}`;
+  if (!moveMemo.has(key)) {
+    const k = BD.male.front[ex.m] || BD.male.back[ex.m] ? MOVES.find(ex) : '', d = k && MOVES.ALL[k];
+    moveMemo.set(key, d ? { k, name: d[0], cue: d[1], pic: d[2].split(' ').includes(ex.m) ? `${k}-${ex.m}` : '', same: MOVES.same(ex, k) } : null);
+  }
+  return moveMemo.get(key);
 }
-// a picture that shows a close variation rather than the exact exercise says how it differs
-const artNote = exId => { const r = VIS.map[exId]; return Array.isArray(r) ? r[1] : ''; };
-// Everkinetic line drawings sit on white; the tile colour shows through (CSS multiply)
-const artKind = exId => { const v = artRaw(exId); return v && v.startsWith('ek:') ? ' ek' : ''; };
-const artCredit = exId => artKind(exId) ? '<a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a>, CC BY-SA 4.0' : `<a href="https://repdb.co" target="_blank" rel="noopener">${T('Exercise data by RepDB (repdb.co)')}</a>`;
+// an exercise's pictures: [start, finish], or null when there are none
+const artOf = exId => { const m = moveOf(exId); return m && m.pic && !artFailed.has(exId) ? [0, 1].map(i => `art/m/${m.pic}-${i}.webp`) : null; };
+// a close movement says which one it is
+const artNote = exId => { const m = moveOf(exId); return m && !m.same ? T(m.name) : ''; };
 // start and finish shown in turn, like a two-frame animation
-const artFrames = (exId, art, alt) => art.map((u, i) => `<img class="${art.length > 1 ? 'f' + i : ''}" src="${u}" alt="${i ? '' : esc(alt)}" loading="lazy" decoding="async" data-art="${esc(exId)}">`).join('');
+const artFrames = (exId, art, alt) => art.map((u, i) => `<img class="f${i}" src="${u}" alt="${i ? '' : esc(alt)}" decoding="async" data-art="${esc(exId)}">`).join('');
+/* drawings of the exercises no movement covers yet, kept with their steps: RepDB's free tier (repdb.co), loaded from its own
+   published copy, and Everkinetic's line drawings */
+const VIS = window.LS_VISUALS || { base: '', map: {} };
+function drawingOf(exId) {
+  const r = VIS.map[exId], v = Array.isArray(r) ? r[0] : r;
+  if (!v || moveOf(exId) || artFailed.has('d:' + exId)) return null;
+  const ek = v.startsWith('ek:'), names = ek ? v.slice(3).split(' ') : v[0] === '=' ? [v.slice(1)] : v.includes(' ') ? v.split(' ') : [v + '-start', v + '-peak'];
+  return { ek, note: Array.isArray(r) ? r[1] : '', urls: names.map(n => ek ? VIS.ek + n + '.svg' : VIS.base + n + '.webp'),
+    credit: ek ? '<a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a>, CC BY-SA 4.0' : `<a href="https://repdb.co" target="_blank" rel="noopener">${T('Exercise data by RepDB (repdb.co)')}</a>` };
+}
+const drawingHTML = exId => { const d = drawingOf(exId); return !d ? '' : `<figure class="how-pic${d.ek ? ' ek' : ''}">${d.urls.map(u => `<img src="${u}" alt="" loading="lazy" decoding="async" data-drawing="${esc(exId)}">`).join('')}<figcaption>${d.note ? `<b>${T('Similar picture. {note}.', { note: esc(d.note) })}</b> ` : ''}${T('Illustration: {credit}', { credit: d.credit })}</figcaption></figure>`; };
 
 /* ----- movement: pictures and diagrams go through one rep on the page's clock, so they move together and carry on through redraws ----- */
 const REP = 4000; // one rep: lift 1.2 s, squeeze 0.4 s, lower 1.9 s, pause in the stretch 0.5 s
@@ -438,7 +442,7 @@ const motionOn = () => state.settings.motion !== false && !reduceMotion.matches 
 // the finish picture takes over as the movement passes halfway, and hands back on the way down
 const PIC = Array.from({ length: 41 }, (_, i) => Math.min(1, Math.max(0, (repPos(i / 40) - 0.3) / 0.4)));
 const fadeKeys = (lo, hi, back) => PIC.map((o, i) => ({ offset: i / 40, opacity: lo + (hi - lo) * (back ? 1 - o : o) }));
-const MV_KEYS = { f0: fadeKeys(0, 1, true), f1: fadeKeys(0, 1), b0: fadeKeys(0.25, 1, true), b1: fadeKeys(0.25, 1) };
+const MV_KEYS = { f0: fadeKeys(0, 1, true), f1: fadeKeys(0, 1) };
 function mvAnim(el, kind) {
   if (el._mv && el._mv.playState === 'running' && el._mvKind === kind) return;
   if (el._mv) el._mv.cancel();
@@ -449,7 +453,7 @@ function mvAnim(el, kind) {
 const mvFigs = new Map(); // diagrams on screen → what they need each frame
 let mvRaf = 0;
 function mvStart(box) {
-  if (!motionOn()) return;
+  if (!motionOn() || box.closest('.live')) return;
   if (box.dataset.mv === 'sci') {
     if (mvFigs.has(box)) return;
     const a = sciOf(box.dataset.ex), live = box.querySelector('.sci-live'), sec = box.closest('.sci');
@@ -461,12 +465,10 @@ function mvStart(box) {
   const f0 = box.querySelector('img.f0'), f1 = box.querySelector('img.f1');
   if (!f0 || !f1) return;
   mvAnim(f0, 'f0'); mvAnim(f1, 'f1');
-  const bars = box.querySelectorAll('.exd-step i');
-  if (bars.length === 2) { mvAnim(bars[0], 'b0'); mvAnim(bars[1], 'b1'); }
 }
 function mvStop(box) {
   if (box.dataset.mv === 'sci') { mvFigs.delete(box); return; }
-  for (const el of box.querySelectorAll('img.f0, img.f1, .exd-step i')) if (el._mv) { el._mv.cancel(); el._mv = null; }
+  for (const el of box.querySelectorAll('img.f0, img.f1')) if (el._mv) { el._mv.cancel(); el._mv = null; }
 }
 function mvStopAll() {
   for (const box of document.querySelectorAll('[data-mv]')) mvStop(box);
@@ -506,26 +508,357 @@ function mvScan() {
   }
 }
 function mvWatch() {
-  new MutationObserver(() => { if (!mvQueued) { mvQueued = true; requestAnimationFrame(mvScan); } }).observe(document.body, { childList: true, subtree: true });
-  const changed = () => { mvStopAll(); render(); renderWorkout(); };
+  new MutationObserver(() => { b3Scan(); r3Scan(); if (!mvQueued) { mvQueued = true; requestAnimationFrame(mvScan); } }).observe(document.body, { childList: true, subtree: true });
+  const changed = () => { mvStopAll(); b3Drop(); r3Drop(); render(); renderWorkout(); };
   if (reduceMotion.addEventListener) reduceMotion.addEventListener('change', changed); else if (reduceMotion.addListener) reduceMotion.addListener(changed);
   mvScan();
 }
-// the small square picture shown beside an exercise: your photo, the illustration, or the muscle map
+// the small square picture shown beside an exercise: your photo, or the body with its muscles lit
 function thumb(exId, size = '') {
   const url = photos.get(exId);
   if (url) return `<span class="thumb ${size} photo"><img src="${url}" alt="" loading="lazy"></span>`;
-  const art = artOf(exId);
-  const mv = art && size.includes('lg') && art.length > 1 && motionOn();
-  if (art) return `<span class="thumb ${size} art${artKind(exId)}${mv ? ' moving' : ''}"${mv ? ' data-mv="pic"' : ''}>${mv ? artFrames(exId, art, '') : `<img src="${art[art.length - 1]}" alt="" loading="lazy" decoding="async" data-art="${esc(exId)}">`}</span>`;
-  return mapThumb(exId, size);
-}
-const CROP_OF = { fullbody: 'full', cardio: 'full', mobility: 'full', abs: 'mid', obliques: 'mid', lowerback: 'mid', glutes: 'hips', abductors: 'hips', calves: 'shins' };
-const thumbCrop = ex => CROP_OF[ex.m] || (LOWER_BODY.has(ex.m) ? 'lower' : 'upper');
-function mapThumb(exId, size = '') {
   const ex = getEx(exId);
   return `<span class="thumb ${size}">${figure(BACK_VIEW.has(ex.m) ? 'back' : 'front', ex, thumbCrop(ex))}</span>`;
 }
+const CROP_OF = { fullbody: 'full', cardio: 'full', mobility: 'full', abs: 'mid', obliques: 'mid', lowerback: 'mid', glutes: 'hips', abductors: 'hips', calves: 'shins' };
+const thumbCrop = ex => CROP_OF[ex.m] || (LOWER_BODY.has(ex.m) ? 'lower' : 'upper');
+
+/* ----- the live 3D body: one model for the whole app (body3d.js), moved to wherever it's wanted. Until it's there, or when a
+   phone can't show it, the still pictures of the same body stay in its place -----
+   A place for it is an element with data-b3: "hero" (the workout), "mv" (an exercise's movement, with controls), "map" (front
+   and back side by side, its muscles lit), "fin" (the stage at the end of a workout) or "me" (your body, in Progress) */
+const b3Has = !!(window.WebGL2RenderingContext && window.DecompressionStream && window.ResizeObserver);
+const B3_TRY = 'liftingsanity:3d-try', B3_SLOW = 'liftingsanity:3d-slow';
+const B3 = { st: '', E: null, cv: null, at: null, want: '', lost: 0, bufs: null, seen: new Map(), rest: 0, now: '' };
+// a graphics chip to draw with: without one it would all be drawn by the processor and slow the whole app down
+let b3Gpu = () => {
+  let ok = false;
+  try { const gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true }), x = gl && gl.getExtension('WEBGL_lose_context'), d = gl && gl.getExtension('WEBGL_debug_renderer_info'); ok = !!gl && !/swiftshader|llvmpipe|softpipe|software|basic render/i.test(d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : ''); if (x) x.loseContext(); } catch (e) { /* none */ }
+  b3Gpu = () => ok;
+  return ok;
+};
+const b3Can = () => b3Has && B3.st !== 'fail' && state.settings.live3d !== false && figSex() === 'male' && b3Gpu();
+// in the workout: only in the one-at-a-time view, and only for exercises with a movement
+const b3Hero = exId => b3Can() && motionOn() && state.settings.view === 'focus' && !!moveOf(exId);
+const b3Zip = async b => new Uint8Array(b, 0, 2)[0] !== 31 ? b : new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+// a file with its progress: got(bytes so far)
+async function b3Get(u, got) {
+  const res = await fetch(u);
+  if (!res.ok) throw new Error(u + ' ' + res.status);
+  if (!res.body) return res.arrayBuffer();
+  const rd = res.body.getReader(), out = [];
+  for (let n = 0; ;) { const { done, value } = await rd.read(); if (done) break; out.push(value); got(n += value.length); }
+  return new Blob(out).arrayBuffer();
+}
+const loadScript = (src, has) => has() ? Promise.resolve() : new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = () => has() ? res() : rej(new Error(src)); s.onerror = () => { s.remove(); rej(new Error(src)); }; document.head.append(s); });
+const B3_SIZE = [1922735, 3643863];
+async function b3Load() {
+  if (B3.st) return;
+  // if the app was closed by the phone twice in a row while the model was loading, it stays off until it's turned on again
+  let tries = 0;
+  try { tries = +localStorage.getItem(B3_TRY) || 0; } catch (e) { /* no storage */ }
+  if (tries >= 2) { B3.st = 'fail'; return; }
+  B3.st = 'load';
+  const got = [0, 0], step = i => n => { got[i] = n; const p = Math.min(99, Math.round((got[0] + got[1]) / (B3_SIZE[0] + B3_SIZE[1]) * 100)); if (p !== B3.pct) { B3.pct = p; b3Pct(); } };
+  try {
+    const [, a, b] = await Promise.all([loadScript('body3d.js', () => !!window.LS_BODY3D), b3Get('art/3d/body.bin', step(0)), b3Get('art/3d/rig.bin', step(1))]);
+    B3.bufs = await Promise.all([b3Zip(a), b3Zip(b)]);
+    B3.st = 'ready';
+  } catch (e) { B3.st = navigator.onLine ? 'fail' : ''; B3.pct = null; b3Pct(); return; } // offline and never fetched: tried again next time
+  B3.pct = null;
+  b3Pct(); b3Scan();
+}
+function b3Pct() {
+  for (const h of document.querySelectorAll('[data-b3]:not([data-b3="hero"]) .b3-stage')) {
+    let t = h.querySelector('.b3-load');
+    if (B3.pct == null) { if (t) t.remove(); continue; }
+    if (!t) { t = document.createElement('span'); t.className = 'b3-load'; h.append(t); }
+    // only when it changes: the page is watched for changes, and this runs on each one
+    const say = T('3D · {p}%', { p: B3.pct });
+    if (t.textContent !== say) t.textContent = say;
+  }
+}
+function b3Make() {
+  const cv = document.createElement('canvas');
+  cv.className = 'b3-cv'; cv.setAttribute('role', 'img');
+  try { localStorage.setItem(B3_TRY, String((+localStorage.getItem(B3_TRY) || 0) + 1)); } catch (e) { /* no storage */ }
+  let E = null;
+  try {
+    E = window.LS_BODY3D.create(cv, { look: 'clay', bare: true, calm: !motionOn(), onframe: b3Frame, ontap: b3Tap,
+      ondrag: () => { ui.dragged = performance.now(); const h = B3.at; if (h) h.classList.add('used'); },
+      onlost: () => { b3Drop(); if (++B3.lost > 3) B3.st = 'fail'; else setTimeout(b3Scan, 500); }, onslow: () => b3Tired('body') });
+    if (E) E.load(...B3.bufs);
+  } catch (e) { E = null; }
+  if (!E) { B3.st = 'fail'; B3.bufs = null; return false; }
+  B3.E = E; B3.cv = cv; B3.now = '';
+  // drawn for a while without trouble: the next start counts from zero again
+  setTimeout(() => { if (B3.E === E) try { localStorage.removeItem(B3_TRY); } catch (e) { /* no storage */ } }, 2500);
+  return true;
+}
+// too slow on this phone even at its smallest: still pictures for the rest of this visit, and if it happens again it's turned off
+function b3Tired(kind) {
+  setTimeout(() => {
+    if (kind === 'body') { b3Drop(); B3.st = 'fail'; B3.bufs = null; } else { r3Drop(); R3.st = 'fail'; }
+    let n = 1;
+    try { n = (+localStorage.getItem(B3_SLOW) || 0) + 1; localStorage.setItem(B3_SLOW, String(n)); } catch (e) { /* no storage */ }
+    if (n > 1) { state.settings.live3d = false; save(); b3Drop(); r3Drop(); toast(T('Live 3D is slow on this phone, so pictures take over. Settings can turn it back on.')); }
+    if (ui.fin && ui.fin.skip) ui.fin.skip();
+  }, 0);
+}
+// let go of it (a setting changed, or the phone took the graphics away); it's made again when it's next wanted
+function b3Drop() {
+  const { E, cv, at } = B3;
+  if (at) at.classList.remove('live');
+  B3.E = B3.cv = B3.at = null; B3.now = ''; B3.want = '';
+  if (E) { E.stop(); const gl = cv.getContext('webgl2'), x = gl && !gl.isContextLost() && gl.getExtension('WEBGL_lose_context'); cv.remove(); if (x) x.loseContext(); }
+}
+// which place gets the body: in the sheet on top, or else the open workout or the page; one you touched, or else the first
+// that's mostly in view
+function b3Pick() {
+  const top = sheets[sheets.length - 1], wo = $('#workout'), root = top ? top.el : !wo.hidden ? wo : $('#view') || document.body;
+  const hs = [...root.querySelectorAll('[data-b3]')].filter(h => !h.closest('[hidden], .out'));
+  if (!hs.length) return null;
+  const r = h => B3.seen.has(h) ? B3.seen.get(h) : 1, kind = h => h.dataset.b3;
+  return hs.find(h => kind(h) === B3.want && r(h) > .25) || hs.find(h => r(h) >= .55) || hs.slice().sort((a, b) => r(b) - r(a)).find(h => r(h) > .02) || null;
+}
+const b3IO = window.IntersectionObserver ? new IntersectionObserver(es => { for (const e of es) if (e.target.isConnected) B3.seen.set(e.target, e.intersectionRatio); else { B3.seen.delete(e.target); b3IO.unobserve(e.target); } b3Scan(); }, { threshold: [0, .03, .25, .4, .55, .7, .9] }) : null;
+const b3Known = new WeakSet();
+let b3Wait = 0;
+function b3Scan() {
+  if (!document.querySelector('[data-b3]')) { if (B3.E) { B3.E.stop(); B3.at = null; } return; }
+  if (!b3Can()) { if (B3.E) b3Drop(); return; }
+  for (const h of document.querySelectorAll('[data-b3]')) if (b3IO && !b3Known.has(h)) { b3Known.add(h); b3IO.observe(h); }
+  const h = b3Pick();
+  if (!h) { if (B3.E) B3.E.stop(); return; }
+  if (!B3.st) {
+    // the first time in a workout it waits for a quiet moment: logging a set never waits for it
+    if (h.dataset.b3 !== 'hero') b3Load();
+    else if (!b3Wait) b3Wait = setTimeout(() => { b3Wait = 0; if (performance.now() - (ui.lastTouch || 0) > 1800 && !ui.kp) b3Load(); else b3Scan(); }, 2200);
+    return;
+  }
+  if (B3.st !== 'ready') { if (B3.st === 'load') b3Pct(); return; }
+  if (!B3.E && !b3Make()) return;
+  if (h === B3.at && B3.cv.isConnected) { if (!B3.rest && !B3.E.running && !document.hidden) B3.E.start(); return; }
+  b3Mount(h);
+}
+// what a place shows: the same key means it carries on as it was (a redrawn page), anything else starts fresh
+const b3Key = h => `${h.dataset.b3}|${h.dataset.ex || ''}`;
+function b3Mount(h) {
+  const E = B3.E, was = B3.at, key = b3Key(h), same = key === B3.now, stage = h.querySelector('.b3-stage') || h;
+  if (was && was !== h) { was.classList.remove('live', 'now'); for (const b of was.querySelectorAll('[data-mv]')) mvStart(b); }
+  B3.at = h; B3.now = key;
+  stage.append(B3.cv);
+  B3.cv.setAttribute('aria-label', h.dataset.b3 === 'me' ? T('Your body in 3D. Drag to turn.') : h.dataset.b3 === 'fin' ? T('The muscles you trained, in 3D. Tap for the next pose, drag to turn.') : T('{name} in 3D. Drag to turn.', { name: getEx(h.dataset.ex).name }));
+  h.classList.toggle('now', same);
+  if (!same) { B3.rest = 0; b3Show(h); }
+  E.st.skip = false; E.step(0);
+  if (B3.rest) E.stop(); else E.start();
+  h.classList.add('live');
+  for (const b of h.querySelectorAll('[data-mv]')) mvStop(b);
+  b3Ctl();
+}
+const b3Cols = () => { const L = figLook(); return { hit: L.hit, hit2: L.hit2 }; };
+function b3Show(h) {
+  const E = B3.E, st = E.st, kind = h.dataset.b3, c = b3Cols();
+  E.mo.rate = 1; st.twin = kind === 'map' ? 1 : 0; st.chart = 0; st.part = 0;
+  if (kind === 'me') { meShow(); return; }
+  if (kind === 'fin') { finShow(); return; }
+  E.shape({});
+  const ex = getEx(h.dataset.ex), { main, help } = figMuscles(ex);
+  if (kind === 'map') { E.motion('stand'); b3Paint(main, help); E.go('all'); b3Chart(h); st.yaw = st.ty = 0; }
+  else {
+    const m = moveOf(ex.id); // figMuscles' one main muscle, and only the helpers the body has
+    st.pad = kind === 'hero' ? [10, 10, 10, 10] : [14, 14, 14, 14];
+    E.show(m.k, { main: main[0], help, again: 1, ...c });
+    E.go(m.k); st.yaw = st.ty;
+    B3.reps = 0; B3.side = 0;
+    if (!motionOn()) { E.scrub(1); }
+  }
+  // he's already in place when he appears
+  st.skip = true; for (let i = 0; i < 36; i++) E.step(1 / 30); st.skip = false; st.pump = st.pv = 0;
+}
+// front and back stand exactly where they do in the still pictures (CHART: how tall those are in metres, and their middle)
+const CHART = [1.843, .865];
+function b3Chart(h) {
+  const st = B3.E.st, s = h.querySelector('.b3-stage'), v = s && s.querySelector('svg');
+  if (!v) return;
+  const a = v.getBoundingClientRect(), k = Math.min(a.width / BD.w, a.height / BD.h) * BD.h;
+  st.chart = k > 1 ? CHART[0] * s.getBoundingClientRect().height / k : 2.04; st.hm = [1, CHART[1], 0];
+  st.d = st.td = 1; st.z = st.tz = CHART[1]; st.tx = st.ttx = st.pitch = st.tp = 0;
+}
+addEventListener('resize', () => { if (B3.E && B3.at && B3.at.dataset.b3 === 'map') b3Chart(B3.at); });
+function b3Paint(main, help) {
+  const c = b3Cols(), o = {};
+  for (const g of help) o[g] = [c.hit2, 1];
+  for (const g of main) o[g] = [c.hit, 1];
+  B3.E.light(o); B3.E.mo.own = 0;
+}
+// one muscle alone, or all of the exercise's again
+function b3Light(m) {
+  const h = B3.at;
+  if (!h || !B3.E || !h.dataset.ex || h.dataset.b3 === 'fin') return;
+  const { main, help } = figMuscles(getEx(h.dataset.ex));
+  if (m) b3Paint(main.filter(x => x === m), help.filter(x => x === m)); else b3Paint(main, help);
+}
+// every frame: the slider follows the rep, the sides are named as he turns, and in a workout he rests after three reps
+let b3Side = '';
+function b3Frame() {
+  const h = B3.at, E = B3.E;
+  if (!h || !E || E.st.skip) return;
+  const k = h.dataset.b3;
+  if (k === 'mv') { const s = h.querySelector('.b3-scrub'); if (s && E.mo.play) { const v = Math.round(E.mo.s * 1000); if (+s.value !== v) { s.value = v; s.style.setProperty('--p', v / 10 + '%'); } } }
+  else if (k === 'hero') {
+    const up = E.mo.s > .9; if (up && !B3.side) B3.reps++; B3.side = up;
+    if (B3.reps >= 3 && E.mo.s > .995) { B3.rest = 1; E.scrub(1); requestAnimationFrame(() => { if (B3.rest && B3.E === E) E.stop(); }); }
+  } else if (k === 'me') meEase();
+  else if (k === 'fin') { const F = ui.fin; if (F && !F.done && F.posing && E.mo.k >= 1 && E.mo.s > .965) F.hit(); }
+  else if (k === 'map') {
+    const a = Math.cos(E.st.yaw), w = a > .6 ? 0 : a < -.6 ? 1 : 2;
+    if (b3Side !== w || h.dataset.side !== String(w)) { b3Side = w; h.dataset.side = w; const s = h.querySelectorAll('.exd-sides span'), n = [[T('Front'), T('Back')], [T('Back'), T('Front')], [T('Side'), T('Side')]][w]; s.forEach((x, i) => { x.textContent = n[i]; }); }
+  }
+}
+// a tap: on the movement it's pause and play, on the standing body it lights the muscle you touched and says its name
+function b3Tap(hit) {
+  const h = B3.at;
+  if (!h) return;
+  if (h.dataset.b3 === 'mv') { b3Play(); return; }
+  if (h.dataset.b3 === 'fin') { finNext(); return; }
+  if (h.dataset.b3 === 'me') { meTap(hit); return; }
+  const g = hit && MUSCLES[hit.group] ? hit.group : '';
+  const chip = g && h.dataset.b3 === 'map' ? (h.closest('.sheet-body') || document).querySelector(`.mkey [data-m="${g}"]`) : null;
+  if (chip) hlMuscle(chip);
+  b3Say(h, g ? MUSCLES[g] : '');
+}
+// a word over the body: the muscle you touched, or the pose he strikes
+function b3Say(h, txt) {
+  let t = h.querySelector('.b3-say');
+  if (!txt) { if (t) t.remove(); return; }
+  if (!t) { t = document.createElement('span'); t.className = 'b3-say'; t.setAttribute('role', 'status'); (h.querySelector('.b3-stage') || h).append(t); }
+  t.textContent = txt; t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
+}
+function b3Ctl() {
+  const h = B3.at, E = B3.E, b = h && h.querySelector('.b3-pp'), s = h && h.querySelector('.b3-slow');
+  if (!b || !E) return;
+  b.innerHTML = icon(E.mo.play ? 'pause' : 'play'); b.setAttribute('aria-label', E.mo.play ? T('Pause') : T('Play'));
+  if (s) { s.classList.toggle('on', E.mo.rate !== 1); s.setAttribute('aria-pressed', String(E.mo.rate !== 1)); }
+  const r = h.querySelector('.b3-scrub'); if (r) { r.value = Math.round(E.mo.s * 1000); r.style.setProperty('--p', E.mo.s * 100 + '%'); }
+}
+function b3Play() { const E = B3.E; if (!E || !B3.at) return; if (E.mo.play) E.scrub(E.mo.s); else E.resume(); haptic(); b3Ctl(); }
+function b3Slow() { const E = B3.E; if (!E || !B3.at) return; E.mo.rate = E.mo.rate === 1 ? .35 : 1; haptic(); b3Ctl(); }
+document.addEventListener('input', ev => {
+  const r = ev.target;
+  if (!r.classList || !r.classList.contains('b3-scrub') || r.classList.contains('me-r')) return;
+  r.style.setProperty('--p', r.value / 10 + '%');
+  if (B3.E && B3.at && B3.at.contains(r)) { B3.E.scrub(r.value / 1000); b3Ctl(); }
+});
+document.addEventListener('pointerdown', ev => {
+  ui.lastTouch = performance.now();
+  // touching a still body brings the live one to it
+  const h = ev.target.closest && ev.target.closest('[data-b3="map"], [data-b3="mv"]');
+  if (h && h !== B3.at && b3Can()) { B3.want = h.dataset.b3; b3Scan(); }
+}, { passive: true, capture: true });
+document.addEventListener('visibilitychange', () => { if (!B3.E) return; if (document.hidden) B3.E.stop(); else { B3.now = B3.rest ? '' : B3.now; if (B3.rest) B3.at = null; b3Scan(); } });
+
+/* ----- the live 3D rank: one for the whole app (rank3d.js), moved to wherever a rank is shown big. Until it's there, or when a
+   phone can't show it, the picture of the same rank stays in its place. A place for it is an element with data-r3, the rank ----- */
+const R3 = { st: '', E: null, cv: null, at: null, lost: 0, bad: new Set(), have: new Set(), seen: new Map(), near: new Set() };
+const r3Can = () => !!(b3Has && RK && R3.st !== 'fail' && state.settings.live3d !== false && b3Gpu());
+const rankImg = (i, small) => `art/rank/${i}${small ? 's' : ''}.webp`;
+async function r3Load() {
+  if (R3.st) return;
+  R3.st = 'load';
+  try { await loadScript('rank3d.js', () => !!window.LS_RANK3D); R3.st = 'ready'; } catch (e) { R3.st = navigator.onLine ? 'fail' : ''; return; }
+  r3Moves(); r3Scan();
+}
+const r3Buzz = v => { try { navigator.vibrate && navigator.vibrate(v > .15 ? [18, 30, 40] : v > .06 ? 18 : 8); } catch (e) { /* not on this phone */ } };
+function r3Make() {
+  const cv = document.createElement('canvas');
+  cv.className = 'r3-cv'; cv.setAttribute('role', 'img');
+  let E = null;
+  try {
+    E = window.LS_RANK3D.create(cv, { lift: .34, touch: 'pan-y', calm: !motionOn(), haptic: r3Buzz,
+      load: async i => b3Zip(await b3Get(`art/3d/rank-${i}.bin`, () => {})),
+      ondrag: () => { ui.dragged = performance.now(); r3Used(); }, onmove: i => { r3Used(); r3Mark(i); }, onend: () => r3Mark(-1),
+      onrank: () => { const el = $('#rankfx'); if (el) el.classList.add('up'); },
+      onlost: () => { r3Drop(); if (++R3.lost > 3) R3.st = 'fail'; else setTimeout(r3Scan, 500); }, onslow: () => b3Tired('rank') });
+  } catch (e) { E = null; }
+  if (!E) { R3.st = 'fail'; return false; }
+  R3.E = E; R3.cv = cv;
+  return true;
+}
+function r3Used() { ui.r3used = true; if (R3.at) R3.at.classList.add('used'); }
+// the button of the move that's playing fills up
+function r3Mark(i) { const h = R3.at, box = h && (h.closest('.sheet-body') || h).querySelector('.r3-moves'); if (box) for (const b of box.children) b.classList.toggle('on', +b.dataset.i === i); }
+function r3Drop() {
+  const { E, cv, at } = R3;
+  if (at) at.classList.remove('live');
+  R3.E = R3.cv = R3.at = null; R3.have.clear();
+  if (E) { E.stop(); const gl = cv.getContext('webgl2'), x = gl && !gl.isContextLost() && gl.getExtension('WEBGL_lose_context'); cv.remove(); if (x) x.loseContext(); }
+}
+// a rank-up first, then the sheet on top, then the page
+function r3Pick() {
+  const fx = $('#rankfx:not([hidden]) [data-r3]');
+  if (fx) return fx;
+  const top = sheets[sheets.length - 1], wo = $('#workout'), root = top ? top.el : !wo.hidden ? null : $('#view') || document.body;
+  return root ? [...root.querySelectorAll('[data-r3]')].find(h => !h.closest('[hidden], .out') && (R3.seen.has(h) ? R3.seen.get(h) : 1) > .04) || null : null;
+}
+const r3IO = window.IntersectionObserver ? new IntersectionObserver(es => { for (const e of es) if (e.target.isConnected) R3.seen.set(e.target, e.intersectionRatio); else { R3.seen.delete(e.target); r3IO.unobserve(e.target); } r3Scan(); }, { threshold: [0, .05, .5] }) : null;
+const r3Known = new WeakSet();
+function r3Scan() {
+  if (!R3.E && !document.querySelector('[data-r3]')) return;
+  if (!r3Can()) { if (R3.E) r3Drop(); return; }
+  for (const h of document.querySelectorAll('[data-r3]')) if (r3IO && !r3Known.has(h)) { r3Known.add(h); r3IO.observe(h); }
+  const h = r3Pick();
+  if (!h) { if (R3.E) R3.E.stop(); return; }
+  if (R3.st !== 'ready') { r3Load(); return; }
+  if (!R3.E && !r3Make()) return;
+  const E = R3.E, i = +h.dataset.r3;
+  if (h === R3.at && R3.cv.isConnected && (E.rank === i || E.st.up)) { if (!E.running && !document.hidden) E.start(); return; }
+  if (R3.bad.has(i)) { h.classList.remove('live'); E.stop(); return; }
+  r3Mount(h, i);
+}
+function r3Mount(h, i) {
+  const E = R3.E, was = R3.at, moved = was !== h, stage = h.querySelector('.r3-stage') || h;
+  if (moved && was) was.classList.remove('live', 'now');
+  R3.at = h;
+  if (R3.cv.parentNode !== stage) stage.prepend(R3.cv);
+  R3.cv.setAttribute('aria-label', T('{name} in 3D. Drag to spin, tap for a move.', { name: tierName(i) }));
+  if (ui.r3used) h.classList.add('used');
+  const here = () => R3.E === E && R3.at === h && h.isConnected && +h.dataset.r3 === i;
+  const on = now => { h.classList.toggle('now', now); E.start(); requestAnimationFrame(() => requestAnimationFrame(() => { if (here()) h.classList.add('live'); })); };
+  if (E.rank === i) { on(!moved || (was && !was.isConnected)); return; }
+  if (moved) { h.classList.remove('live'); E.stop(); }
+  E.show(i, i >= E.rank ? 1 : -1, moved).then(() => { if (R3.E !== E) return; E.prime(i); R3.have.add(i); if (here()) on(false); else r3Scan(); })
+    .catch(() => { if (navigator.onLine) R3.bad.add(i); if (here()) { h.classList.remove('live'); E.stop(); } });
+}
+// close to the next rank in a workout: both ranks get ready in a quiet moment, so the rank-up can play the instant it happens
+let r3Wait = 0;
+function r3Soon() {
+  if (r3Wait || !R3.near.size || !r3Can()) return;
+  r3Wait = setTimeout(async () => {
+    r3Wait = 0;
+    const t = [...R3.near].find(i => !(R3.have.has(i) && R3.have.has(i + 1)) && !R3.bad.has(i) && !R3.bad.has(i + 1));
+    if (t === undefined || !state.active) return;
+    if (performance.now() - (ui.lastTouch || 0) < 2600 || ui.kp || document.hidden || B3.st === 'load') { r3Soon(); return; }
+    if (R3.st !== 'ready') { await r3Load(); if (R3.st !== 'ready') return; }
+    if (!R3.E && !r3Make()) return;
+    const E = R3.E;
+    for (const i of [t, t + 1]) if (!R3.have.has(i)) {
+      try { await E.load(i); } catch (e) { if (navigator.onLine) R3.bad.add(i); return; }
+      if (R3.E !== E) return;
+      if (performance.now() - (ui.lastTouch || 0) < 700) await new Promise(r => setTimeout(r, 1200));
+      E.prime(i); R3.have.add(i);
+    }
+    r3Soon();
+  }, 1600);
+}
+document.addEventListener('visibilitychange', () => { if (!R3.E) return; if (document.hidden) R3.E.stop(); else r3Scan(); });
+// a rank on its own dark stage: the live one over its picture, what it's called and what it stands for
+function rankStage(i, over, extra = '', cls = '') {
+  return `<div class="r3 ${cls}${ui.r3used ? ' used' : ''}" data-r3="${i}" style="${tierVars(i)}"><div class="r3-stage"><img class="r3-still" src="${rankImg(i)}" alt="${esc(tierName(i))}" decoding="async" draggable="false">
+    <span class="r3-top">${over}</span><div class="r3-name"><b>${tierName(i)}</b><span>${tierMean(i)}</span><small class="r3-hint">${T('Drag to spin. Tap for a move. Hold for the big one.')}</small></div>${extra}</div></div>`;
+}
+const tierVars = i => { const c = RK.TIERS[i].c; return `--tc:${c[1]};--th:${c[0]};--tn:${tierColor(Math.min(8, i + 1))}`; };
 
 /* ----- your own photos live in IndexedDB so they don't crowd the main save ----- */
 const photos = new Map();
@@ -600,7 +933,8 @@ function pickPhoto(exId) {
 
 const KEY = 'liftingsanity:data:v1';
 // shown at the bottom of Settings; goes up with the offline cache in sw.js (a test checks they match)
-const APP_VERSION = 58;
+const APP_VERSION = 70;
+const verName = v => 'v0.' + v; // 70 is version 0.70
 let state;
 let storageOK = true;
 // set when saved data couldn't be read or set aside: the app then never writes over it
@@ -646,6 +980,13 @@ function migrate(s) {
   s.body = bd && typeof bd === 'object' && +bd.bw >= 30 && +bd.bw <= 250 ? { sex: bd.sex === 'F' ? 'F' : 'M', bw: +bd.bw, age: +bd.age >= 10 && +bd.age <= 100 ? Math.round(+bd.age) : null, at: +bd.at || 0,
     log: (Array.isArray(bd.log) ? bd.log : []).filter(e => e && +e.at > 0 && +e.bw >= 30 && +e.bw <= 250).map(e => ({ at: +e.at, bw: +e.bw })).sort((a, b) => a.at - b.at) } : null;
   if (s.body && !s.body.log.length) s.body.log = [{ at: s.body.at || 0, bw: s.body.bw }];
+  // and for your body in 3D: height, body fat, and what you changed by hand (all of it, and a muscle on its own)
+  if (s.body) {
+    if (+bd.ht >= 120 && +bd.ht <= 230) s.body.ht = +bd.ht;
+    if (+bd.bf >= 3 && +bd.bf <= 60) s.body.bf = +bd.bf;
+    const step = v => Math.max(-10, Math.min(10, Math.round(+v) || 0)), m = bd.adj && typeof bd.adj === 'object' && bd.adj.m && typeof bd.adj.m === 'object' ? Object.fromEntries(Object.entries(bd.adj.m).filter(([k, v]) => MUSCLES[k] && step(v)).map(([k, v]) => [k, step(v)])) : {};
+    if (bd.adj && typeof bd.adj === 'object' && (step(bd.adj.all) || Object.keys(m).length)) s.body.adj = { all: step(bd.adj.all), m };
+  }
   if (!Array.isArray(s.blocks) || !s.blocks.length) s.blocks = d.blocks;
   s.blocks = s.blocks.filter(b => b && typeof b === 'object');
   if (!s.blocks.length) s.blocks = d.blocks;
@@ -2823,7 +3164,7 @@ function upNext(split) {
   const head = !t ? '' : st.state === 'rest' ? `<p class="eyebrow good">${icon('moon')}${T('Rest day today')}</p><h3>${T('Recover')}</h3><p class="muted">${TN(t ? t.ex.length : 0, 'Next up: <b>{name}</b> {when} · {n} exercise', 'Next up: <b>{name}</b> {when} · {n} exercises', { name: esc(t ? t.name : ''), when: whenText(st.due) })}</p>`
     : st.state === 'done' ? `<p class="eyebrow good">${icon('check')}${T('Done for today')}</p><h3>${T('Nice work')}</h3><p class="muted">${st.rests ? TN(st.rests, 'Next up: <b>{name}</b> {when}, after a rest day', 'Next up: <b>{name}</b> {when}, after {n} rest days', { name: esc(t ? t.name : ''), when: whenText(st.due) }) : T('Next up: <b>{name}</b> {when}', { name: esc(t ? t.name : ''), when: whenText(st.due) })}</p>`
     : `<p class="eyebrow accent">${T('Up next · Day {day} of {n}', { day: pos + 1, n })} · ${T('Session #{n}', { n: nextSession() })}</p><h3>${esc(t.name)}</h3><div class="facts"><span>${icon('dumbbell')}${TN(t.ex.length, '{n} exercise', '{n} exercises')}</span><span>${icon('rows')}${TN(tplWorkingSets(t), '{n} working set', '{n} working sets', { n: trimNum(tplWorkingSets(t), 1) })}</span><span>${icon('clock')}${TN(est, 'about {n} min', 'about {n} min')}</span><span>${icon('calendar')}${last ? T('last done {when}', { when: relDay(last.start) }) : T('not done yet')}</span></div>`;
-  const strip = t ? t.ex.filter(x => artOf(x.exId) || photos.get(x.exId)).slice(0, 4) : [];
+  const strip = t ? t.ex.slice(0, 4) : [];
   // today's workout starts from the top of its card, above the list of what's in it (no scrolling to begin); on a
   // rest day or once it's done, training anyway stays under the list
   const startBtn = !t ? '' : `<button class="btn ${st.state === 'due' ? 'primary' : ''} big" data-a="startDay" data-split="${split.id}" data-day="${pos}">${icon('play')}${st.state === 'due' ? T('Start {name}', { name: esc(t.name) }) : T('Train anyway: start {name}', { name: esc(t.name) })}</button>`;
@@ -3373,6 +3714,8 @@ function finishPrompt() {
     });
     return;
   }
+  // he's on the end screen: the 3D body gets ready while you confirm
+  if (!editing && b3Can()) b3Load();
   // what was changed since it started, to keep in its template (Settings → Changes you make in a workout)
   const mode = keepMode(), ch = mode !== 'never' ? tplChanges(w) : null;
   confirmSheet({
@@ -3604,7 +3947,7 @@ function rankUpOf(w, x, s, mate) {
 let prTimer = null;
 function prParty(x, gains, up = null) {
   // a rank-up first fills the screen for a moment (not with Reduce Motion), then the banner says the rest
-  if (up && !calm() && !prParty.after) { rankTakeover(up, getEx(x.exId)); fanfare(true); hapticBurst(); prParty.after = true; prParty.later = setTimeout(() => { prParty(x, gains, up); prParty.after = false; }, 2650); return; }
+  if (up && !calm() && !prParty.after) { const wait = rankTakeover(up, getEx(x.exId)); fanfare(true); hapticBurst(); prParty.after = true; prParty.later = setTimeout(() => { prParty(x, gains, up); prParty.after = false; }, wait + 150); return; }
   let el = $('#prfx');
   if (!el) { el = document.createElement('div'); el.id = 'prfx'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'assertive'); el.hidden = true; document.body.append(el); }
   const ex = getEx(x.exId), k = ex.k;
@@ -3804,30 +4147,28 @@ function bodyHeat(muscles) {
   }
   return h;
 }
-// one view of the body, h tall (or the part of it in box): groups of muscles, each [colour ramp, muscles, glows, how strong]
+// one view of the body, h tall (or the part of it in box): groups of muscles, each [colour ramp, muscles, the light they
+// throw around them (a colour, or none), how strong that light is]
 function bodyArt(c, view, groups, x, y, h, box = BD_BOX, src = 'dark') {
   const id = `${c.id}b${++figN}`, sex = figSex(), P = BD[sex][view], [, , bw, bh] = box.split(' ').map(Number);
-  let defs = `<image id="${id}i" data-body="1" href="${bodyImg(view, src, sex)}" width="${BD.w}" height="${BD.h}"/>${rampFilter(id + 'f', c.bodyRamp)}${softFilter(id + 's', 4.5)}`;
-  let out = `<use href="#${id}i" filter="url(#${id}f)"/>`, lit = false;
-  groups.forEach(([ramp, keys, glow, op = 1], i) => {
+  let defs = `<image id="${id}i" data-body="1" href="${bodyImg(view, src, sex)}" width="${BD.w}" height="${BD.h}"/><image id="${id}l" data-body="1" href="${bodyImg(view, 'lit', sex)}" width="${BD.w}" height="${BD.h}"/>${rampFilter(id + 'f', c.bodyRamp)}${haloFilter(id + 's')}`;
+  let out = `<use href="#${id}i" filter="url(#${id}f)"/>`;
+  groups.forEach(([ramp, keys, halo, glow = 1], i) => {
     const d = keys.map(k => P[k] || '').join('');
     if (!d) return;
-    defs += rampFilter(`${id}h${i}`, ramp) + softMask(`${id}c${i}`, `<path d="${d}"/>`, id + 's');
-    const layer = `<g mask="url(#${id}c${i})"${op < 1 ? ` opacity="${op}"` : ''}><use href="#${id}i" filter="url(#${id}h${i})"/></g>`;
-    out += glow ? `<g filter="url(#${id}g)">${layer}</g>` : layer;
-    lit ||= glow;
+    defs += rampFilter(`${id}h${i}`, ramp) + `<clipPath id="${id}c${i}"><path d="${d}"/></clipPath>`;
+    out += `${halo ? `<path d="${d}" fill="${halo}" filter="url(#${id}s)" opacity="${(.42 * glow).toFixed(2)}"/>` : ''}<g clip-path="url(#${id}c${i})"><use href="#${id}l" filter="url(#${id}h${i})"/></g>`;
   });
-  if (lit) defs += glowFilter(id + 'g', 10);
   return `<svg class="bd" x="${x}" y="${y}" width="${+(h * bw / bh).toFixed(1)}" height="${h}" viewBox="${box}" overflow="visible" aria-hidden="true"><defs>${defs}</defs>${out}</svg>`;
 }
 // the four steps of "how worked": from a soft tint of the body's own grey to the full colour. Each is a solid shade
 // of one hue, painted at full strength
 const heatCols = c => { const base = mixHex(c.bodyRamp[1][1], '#FFFFFF', 0.18); return [0.16, 0.4, 0.7, 1].map(t => mixHex(base, c.hot[1], t)); };
-// the muscles worked, in one colour that gets clearer with more sets; the most-worked glow
+// the muscles worked, in one colour that gets clearer with more sets
 function cardBody(c, view, heat, x, y, h, box, src = 'dark') {
   const lv = [[], [], [], []], cols = heatCols(c);
   for (const [k, t] of Object.entries(heat)) lv[t < 0.45 ? 0 : t < 0.65 ? 1 : t < 0.85 ? 2 : 3].push(k);
-  return bodyArt(c, view, lv.map((keys, i) => [hitRamp(cols[i], src), keys, i === 3]), x, y, h, box, src);
+  return bodyArt(c, view, lv.map((keys, i) => [hitRamp(cols[i]), keys, i > 1 ? c.hot[1] : '', i > 2 ? 1 : .6]), x, y, h, box, src);
 }
 function cardWorkout(st) {
   const c = cardCtx('workout', T('The workout')), { w } = st, unitTxt = ' ' + U();
@@ -3862,49 +4203,72 @@ function cardWorkout(st) {
   if (st.muscles.length) h += ctext(c, 180, 414, st.muscles.slice(0, 3).map(([m, n]) => `${MUSCLES[m]} ${trimNum(n, 1)}`).join(' · '), { size: 11, weight: 600, fill: c.ink2, max: 312 });
   return { k: c.k, label: c.label, bg: c.bg1, svg: cardFrame(c, h, glow(c.id + 'r', c.hot[1], 0.16)) };
 }
-// a five-point star
-function star5(cx, cy, r, k = 0.45) {
-  let d = '';
-  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * k : r; d += `${i ? 'L' : 'M'}${(cx + rr * Math.cos(a)).toFixed(1)} ${(cy + rr * Math.sin(a)).toFixed(1)}`; }
-  return d + 'Z';
+/* ----- the stage at the end of a workout: he steps into the light, the muscles you trained come on one after another, and he
+   strikes a pose that shows them. With a record he locks out a golden barbell instead. Tap him for the next pose, drag to turn
+   him. Until the live body is there (or when it can't be) the still front and back stand in his place, lit the same way ----- */
+// each pose: the height he's looked at (metres), how close, the tilt, which way he faces, how wide he gets, its name
+const FIN_POSE = {
+  victory: [1.42, .92, -.08, -.22, 1.68, () => T('Golden barbell')], fdb: [1.25, .78, -.05, 0, 1.34, () => T('Front double biceps')], bdb: [1.25, .78, -.03, Math.PI, 1.34, () => T('Back double biceps')],
+  lat: [1.24, .75, -.05, 0, 1.2, () => T('Lat spread')], mm: [1.23, .72, -.05, 0, 1.16, () => T('Most muscular')], abs: [1.25, .79, -.05, 0, 1.12, () => T('Abs and thighs')]
+};
+// the pose that shows most of what was trained comes first, then the others
+function finPoses(muscles, gold) {
+  const n = ks => sum(muscles.filter(([m]) => ks.includes(m)), m => m[1]), top = muscles.length ? muscles[0][0] : '';
+  const back = n(['lats', 'upperback', 'traps', 'reardelts', 'lowerback', 'hamstrings', 'glutes', 'calves']), front = n(['chest', 'frontdelts', 'sidedelts', 'biceps', 'triceps', 'abs', 'obliques', 'quads', 'fullbody']);
+  const best = back > front ? 'bdb' : top === 'abs' || top === 'obliques' ? 'abs' : top === 'chest' || /delts/.test(top) ? 'mm' : top === 'lats' ? 'lat' : 'fdb';
+  return [...new Set([...(gold ? ['victory'] : []), best, 'fdb', 'bdb', 'lat', 'mm', 'abs'])];
 }
-// a medal's edge: n scallops between two radii
-function scallop(cx, cy, r1, r2, n) {
-  let d = '';
-  for (let k = 0; k < n; k++) {
-    const a0 = (k / n) * Math.PI * 2, a1 = ((k + 0.5) / n) * Math.PI * 2, a2 = ((k + 1) / n) * Math.PI * 2, pt = (r, a) => `${(cx + r * Math.cos(a)).toFixed(2)} ${(cy + r * Math.sin(a)).toFixed(2)}`;
-    d += `${k ? '' : 'M' + pt(r2, a0)}Q${pt(r1 + (r1 - r2) * 0.9, a1)} ${pt(r2, a2)}`;
-  }
-  return d + 'Z';
+// what the stage shows; kept in ui.fin while it's open. show: play it from the dark, with hit called as he locks the pose
+function finSet(muscles, { gold = false, show = false } = {}) {
+  const heat = bodyHeat(muscles), legs = sum(muscles.filter(([m]) => LOWER_BODY.has(m)), m => m[1]) > sum(muscles, m => m[1]) * .55;
+  return ui.fin = { heat, legs, poses: finPoses(muscles, gold), i: 0, done: !show, posing: false, hit: () => {} };
 }
-// a laurel branch along a circle, from angle a0 to a1 (degrees, clockwise from the right): pairs of leaves leaning
-// out and in, getting smaller towards the tip
-function laurel(cx, cy, r, a0, a1, n, size = 1) {
-  let d = '';
-  for (let k = 0; k < n; k++) {
-    const t = k / (n - 1), deg = a0 + (a1 - a0) * t, a = deg * Math.PI / 180, sc = size * (1 - t * 0.35), dir = Math.sign(a1 - a0);
-    for (const [dr, tilt] of [[4.2 * sc, 32], [-3.6 * sc, -30]]) {
-      const x = cx + (r + dr) * Math.cos(a), y = cy + (r + dr) * Math.sin(a);
-      d += `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${(3 * sc).toFixed(1)}" ry="${(7.6 * sc).toFixed(1)}" transform="rotate(${(deg - dir * tilt).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)})"/>`;
-    }
-  }
-  return d;
+function finStage(id, extra = '') {
+  const L = figLook(), hot = [L.hit, L.hit], ramp = L.base || [[0, '#050507'], [BD_MID.dark, '#686B75'], [1, '#D2D5DC']], c = { id: 'fs', hot, bodyRamp: ramp };
+  return `<div class="fin-stage" data-b3="fin" data-ex="${id}"${ui.fin.poses[0] === 'victory' ? ' style="--grow: 1.02"' : ''}><span class="fin-spot" aria-hidden="true"></span><span class="fin-floor" aria-hidden="true"></span><div class="b3-stage">${['front', 'back'].map(v => cardBody(c, v, ui.fin.heat, 0, 0, 150, BD_BOX, 'dark')).join('')}</div>${extra}</div>`;
 }
-// the medal at the top of the finish screen, in the mood's colours (--fin-c, --fin-c2): a scalloped coin with a
-// bevelled rim, fine engraved rays and a ring of dots, a laurel branch either side, and two ribbon tails
-function finCoin() {
-  const st = (o, c) => `<stop offset="${o}" style="stop-color:${c}"/>`;
-  const lines = Array.from({ length: 40 }, (_, k) => { const a = k * Math.PI / 20; return `M${(50 + 13 * Math.cos(a)).toFixed(1)} ${(50 + 13 * Math.sin(a)).toFixed(1)}L${(50 + 37.5 * Math.cos(a)).toFixed(1)} ${(50 + 37.5 * Math.sin(a)).toFixed(1)}`; }).join('');
-  return `<svg class="fin-coin" viewBox="0 0 100 100" aria-hidden="true"><defs>
-    <linearGradient id="fcm" x1="0" y1="0" x2="1" y2="1">${st(0, 'color-mix(in srgb, var(--fin-c2) 45%, #fff)')}${st(0.3, 'var(--fin-c2)')}${st(0.55, 'var(--fin-c)')}${st(0.8, 'color-mix(in srgb, var(--fin-c) 62%, #000)')}${st(1, 'var(--fin-c2)')}</linearGradient>
-    <radialGradient id="fcf" cx=".36" cy=".28" r=".85">${st(0, 'color-mix(in srgb, var(--fin-c2) 55%, #fff)')}${st(0.4, 'var(--fin-c2)')}${st(0.82, 'var(--fin-c)')}${st(1, 'color-mix(in srgb, var(--fin-c) 70%, #000)')}</radialGradient>
-    <linearGradient id="fcg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
-    <path d="${scallop(50, 50, 49.2, 45.6, 30)}" fill="url(#fcm)"/><circle cx="50" cy="50" r="43.4" fill="url(#fcm)" transform="rotate(180 50 50)"/><circle cx="50" cy="50" r="39.6" fill="url(#fcf)"/>
-    <path d="${lines}" fill="none" stroke="#000" stroke-opacity=".09" stroke-width=".7"/><circle cx="50" cy="50" r="35" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="1.5" stroke-dasharray=".1 3.56" stroke-linecap="round"/>
-    <circle cx="50" cy="50" r="39.6" fill="none" stroke="#000" stroke-opacity=".22" stroke-width=".9"/><path d="M15 43A36 36 0 0 1 78 26A46 46 0 0 0 15 43Z" fill="url(#fcg)" opacity=".7"/></svg>`;
+const finLit = (keys, F = ui.fin) => { const c = b3Cols().hit, o = {}; for (const k of keys) o[k] = [c, F.heat[k]]; B3.E.light(o); };
+// where he's looked at from in this pose; the whole of him on a leg day
+function finFrame(now) {
+  const F = ui.fin, st = B3.E.st, k = F.poses[F.i], [z, d, p, y, w] = FIN_POSE[k], as = (B3.cv.clientWidth || 1) / (B3.cv.clientHeight || 1), far = F.legs && k !== 'victory';
+  st.fit = ''; st.auto = 1; st.idle = 9; st.vy = 0; st.ttx = 0;
+  st.tz = far ? 1.0 : z; st.td = Math.max(far ? 1.09 : d, w / (1.92 * as)); st.tp = p;
+  st.ty = y + Math.round((st.yaw - y) / (Math.PI * 2)) * Math.PI * 2; st.hm = [st.td, st.tz, 0];
+  if (now) { st.z = st.tz; st.d = st.td; st.tx = 0; st.pitch = st.tp; st.yaw = st.ty; }
 }
-const finLaurel = () => `<svg class="fin-laurel" viewBox="0 0 200 140" aria-hidden="true"><g>${laurel(100, 62, 61, 116, 204, 8, 1.05)}${laurel(100, 62, 61, 64, -24, 8, 1.05)}</g></svg>`;
-const finRibbon = () => `<svg class="fin-ribbon" viewBox="0 0 80 56" aria-hidden="true"><path class="t" d="M27 0L10 52L25 43L35 56L44 6Z"/><path class="t" d="M53 0L70 52L55 43L45 56L36 6Z"/><path class="s" d="M27 0L35 56L44 6ZM53 0L45 56L36 6Z"/><path class="l" d="M22 14L16 34M58 14L64 34" /></svg>`;
+function finStrike() {
+  const E = B3.E, F = ui.fin;
+  E.motion(F.poses[F.i]); E.mo.rate = 1.3; F.posing = true;
+  if (!motionOn()) E.scrub(1);
+}
+// he appears: in the pose already, or in the dark with the show about to start
+function finShow() {
+  const F = ui.fin, E = B3.E, st = E.st, keys = F ? Object.keys(F.heat) : [];
+  if (!F) return;
+  E.motion('stand'); finFrame(true);
+  if (!F.done && motionOn()) { E.light({}); st.yaw = st.ty = F.poses[0] === 'bdb' ? .5 : -.5; for (let i = 0; i < 12; i++) { st.skip = true; E.step(1 / 30); } st.skip = false; F.live = true; F.play(); return; }
+  finLit(keys); finStrike(); E.mo.hold = 0;
+  st.skip = true; for (let i = 0; i < 110; i++) E.step(1 / 30); st.skip = false; finFrame(true); st.pump = st.pv = 0;
+}
+// a tap: the next pose, with its name
+function finNext() {
+  const F = ui.fin, E = B3.E;
+  if (!F || !E) return;
+  if (!F.done) { F.skip(); return; }
+  F.i = (F.i + 1) % F.poses.length;
+  finStrike(); finFrame(); E.mo.hold = Math.min(E.mo.hold, .3);
+  haptic();
+  b3Say(B3.at, FIN_POSE[F.poses[F.i]][5]());
+}
+// plays from the dark: a muscle at a time, the ones you worked most first, then the pose. at(ms, fn) is the screen's own clock
+function finShowtime(F, at) {
+  const keys = Object.keys(F.heat).sort((a, b) => F.heat[b] - F.heat[a]), ok = () => B3.E && ui.fin === F && !F.done && !F.posing;
+  F.play = () => {
+    keys.forEach((k, i) => at(420 + i * 95, () => { if (!ok()) return; finLit(keys.slice(0, i + 1), F); B3.E.flex(.35); if (i < 10) haptic(); }));
+    at(520 + keys.length * 95, () => { if (!ok()) return; finLit(keys, F); finStrike(); finFrame(); });
+  };
+  F.skip = () => { const E = B3.E; if (F.done) return; if (E && F.live) { finLit(keys, F); if (!F.posing) { finStrike(); finFrame(); } E.mo.hold = 0; E.mo.lin = Math.max(E.mo.lin || 0, .8); } F.hit(); };
+}
 // a filled trophy on a 100-unit grid
 const TROPHY = (f, x, y, sc) => `<g transform="translate(${x} ${y}) scale(${sc})"><path d="M26 18H12v8c0 11 8 18 18 18M74 18h14v8c0 11-8 18-18 18" fill="none" stroke="${f}" stroke-width="7" stroke-linecap="round"/><path d="M24 8h52v26c0 16-12 30-26 30S24 50 24 34Z" fill="${f}"/><path d="M44 62h12v14H44Z" fill="${f}"/><path d="M30 80h40a4 4 0 0 1 4 4v8H26v-8a4 4 0 0 1 4-4Z" fill="${f}"/><path d="M36 16v16c0 6 3 11 8 14" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="4" stroke-linecap="round"/></g>`;
 function cardRecords(st) {
@@ -3986,32 +4350,24 @@ function cardCompare(st) {
   return { k: c.k, label: c.label, bg: c.bg1, svg: cardFrame(c, h) };
 }
 function cardMilestone(st) {
-  const c = cardCtx('milestone', T('Milestone')), g = `url(#${c.id}g)`, byCount = !!st.count;
-  const big = byCount ? String(st.n) : compact(st.mark), small = byCount ? (st.n === 1 ? T('First') : T('Workouts')) : U();
-  c.tone = c.gold[1];
-  let h = `<circle cx="180" cy="150" r="170" fill="url(#${c.id}r)"/>${rays(180, 150, 200, c.gold[1], 0.08)}`;
-  // the medal: ribbon tails, a scalloped rim, two bevelled rings, an enamel face engraved with fine rays and a ring of
-  // dots, a laurel wreath (victory) rising from a banner, a star over the number, and light across it
-  const cx = 180, cy = 148, m = `url(#${c.id}m)`, dark = mixHex(c.accent, '#000000', 0.38), deep = mixHex(c.gold[2], '#000000', 0.45);
-  h += `<path d="M150 198L127 272L153 257L169 280L183 206Z" fill="${c.accent}"/><path d="M210 198L233 272L207 257L191 280L177 206Z" fill="${c.accent}"/><path d="M150 198L169 280L183 206ZM210 198L191 280L177 206Z" fill="${dark}" opacity=".55"/><path d="M143 222L134 251M217 222L226 251" fill="none" stroke="#FFFFFF" stroke-opacity=".35" stroke-width="2.4" stroke-linecap="round"/>`;
-  h += `<path d="${scallop(cx, cy, 81, 75.5, 32)}" fill="${m}" stroke="${deep}" stroke-width=".8"/><circle cx="${cx}" cy="${cy}" r="72" fill="${m}" transform="rotate(180 ${cx} ${cy})"/><circle cx="${cx}" cy="${cy}" r="66.5" fill="${m}"/><circle cx="${cx}" cy="${cy}" r="59" fill="url(#${c.id}e)" stroke="${deep}" stroke-width="1.2"/>`;
-  h += `<path d="${Array.from({ length: 56 }, (_, k) => { const a = k * Math.PI / 28; return `M${(cx + 22 * Math.cos(a)).toFixed(1)} ${(cy + 22 * Math.sin(a)).toFixed(1)}L${(cx + 57 * Math.cos(a)).toFixed(1)} ${(cy + 57 * Math.sin(a)).toFixed(1)}`; }).join('')}" fill="none" stroke="${c.gold[1]}" stroke-opacity=".1" stroke-width=".8"/>`;
-  h += `<circle cx="${cx}" cy="${cy}" r="54.5" fill="none" stroke="${c.gold[1]}" stroke-opacity=".7" stroke-width="1.7" stroke-dasharray=".1 4.95" stroke-linecap="round"/>`;
-  h += `<g fill="${g}" stroke="${deep}" stroke-width=".5">${laurel(cx, cy, 44, 128, 212, 7)}${laurel(cx, cy, 44, 52, -32, 7)}</g>`;
-  h += `<path d="${star5(cx, cy - 35, 7.5)}" fill="${g}" stroke="${deep}" stroke-width=".5"/>`;
-  const [bt, bs] = fitText(big, 58, big.length > 3 ? 36 : 46, 900, c.font, 22);
-  h += `<text x="${cx}" y="${cy + bs * 0.3}" font-size="${bs}" font-weight="900" fill="${g}" stroke="${deep}" stroke-width=".6" paint-order="stroke" text-anchor="middle">${esc(bt)}</text>`;
-  // the banner across the foot of the wreath
-  h += `<path d="M${cx - 52} ${cy + 27}L${cx - 62} ${cy + 22}L${cx - 58} ${cy + 33}L${cx - 62} ${cy + 44}L${cx - 52} ${cy + 41}ZM${cx + 52} ${cy + 27}L${cx + 62} ${cy + 22}L${cx + 58} ${cy + 33}L${cx + 62} ${cy + 44}L${cx + 52} ${cy + 41}Z" fill="${c.gold[2]}"/><rect x="${cx - 52}" y="${cy + 24}" width="104" height="18" rx="3" fill="${g}" stroke="${deep}" stroke-width=".6"/>`;
-  h += ctext({ ...c, rtl: false }, cx, cy + 37, small.toLocaleUpperCase(LOC), { size: 9.5, weight: 900, fill: '#2A1700', ls: 1.8, max: 96 });
-  h += `<path d="M${cx - 62} ${cy - 20}A66 66 0 0 1 ${cx + 44} ${cy - 49}A84 84 0 0 0 ${cx - 62} ${cy - 20}Z" fill="#FFFFFF" opacity=".14"/><path d="M${cx + 55} ${cy - 62}l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#FFFFFF" opacity=".95"/><path d="M${cx - 68} ${cy + 30}l1.3 3.8 3.8 1.3-3.8 1.3-1.3 3.8-1.3-3.8-3.8-1.3 3.8-1.3Z" fill="#FFFFFF" opacity=".8"/>`;
+  const c = cardCtx('milestone', T('Milestone')), g = `url(#${c.id}g)`, byCount = !!st.count, y2k = styleNow() === 'y2k', light = y2k ? c.gold[1] : '#FFB25C', him = figSex() !== 'female';
   const title = byCount ? (st.n === 1 ? T('First workout done!') : TN(st.n, '{n} workout!', '{n} workouts!')) : T('{v} lifted!', { v: `${compact(st.mark)} ${U()}` });
   const sub = byCount ? (st.n === 1 ? T('The first of many.') : TN(st.n, 'That’s {n} time you showed up.', 'That’s {n} times you showed up.')) : T('In total, across all your workouts.');
-  h += ctext(c, 180, 308, title, { size: 27, weight: 900, max: 312 });
-  h += ctext(c, 180, 334, sub, { size: 13, weight: 600, fill: c.ink2, max: 312 });
-  if (byCount && st.mark) h += ctext(c, 180, 372, T('And {v} lifted in total!', { v: `${compact(st.mark)} ${U()}` }), { size: 13.5, weight: 800, fill: c.gold[1], max: 312 });
-  const metal = `<linearGradient id="${c.id}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${mixHex(c.gold[0], '#FFFFFF', 0.4)}"/><stop offset=".3" stop-color="${c.gold[1]}"/><stop offset=".55" stop-color="${c.gold[2]}"/><stop offset=".78" stop-color="${mixHex(c.gold[2], '#000000', 0.3)}"/><stop offset="1" stop-color="${c.gold[0]}"/></linearGradient><radialGradient id="${c.id}e" cx=".4" cy=".3" r=".8"><stop offset="0" stop-color="${mixHex(c.bg1, c.gold[1], 0.2)}"/><stop offset=".6" stop-color="${mixHex(c.bg1, '#000000', 0.25)}"/><stop offset="1" stop-color="${mixHex(c.bg1, '#000000', 0.55)}"/></radialGradient>`;
-  return { k: c.k, label: c.label, bg: c.bg1, svg: cardFrame(c, h, grad(c.id + 'g', c.gold) + glow(c.id + 'r', c.gold[1], 0.3) + metal) };
+  c.tone = light;
+  // the same stage as the end screen's: cones of light from above and their pool on the floor; on it he holds the golden
+  // barbell locked out (for the woman's figure the barbell itself), and the number stands under it in gold
+  const cone = (x0, x1, w, o) => `<path d="M${x0 - 5} -6L${x0 + 5} -6L${x1 + w} 300L${x1 - w} 300Z" fill="url(#${c.id}b)" opacity="${o}"/>`;
+  let h = `<g clip-path="url(#${c.id}c)"><circle cx="180" cy="150" r="190" fill="url(#${c.id}r)"/>${cone(180, 180, 92, 0.8)}${cone(70, 150, 60, 0.6)}${cone(290, 210, 60, 0.6)}${cone(26, 96, 34, 0.4)}${cone(334, 264, 34, 0.4)}<ellipse cx="180" cy="282" rx="168" ry="30" fill="url(#${c.id}f)"/></g>`;
+  h += him ? '<image data-body="1" href="art/body/gold.webp" x="24" y="20" width="312" height="278.6"/>' : '<image data-body="1" href="art/body/bar.webp" x="22" y="46" width="316" height="210"/>';
+  // dust in the light, and a glint on the gold
+  for (const [x, y, r, o] of [[60, 120, 1.3, 0.7], [84, 214, 1, 0.5], [110, 62, 0.9, 0.5], [148, 34, 1.2, 0.6], [214, 26, 0.9, 0.5], [252, 66, 1.3, 0.6], [286, 208, 1.1, 0.6], [312, 134, 1, 0.55], [42, 176, 0.9, 0.45], [326, 236, 1.2, 0.45]]) h += `<circle cx="${x}" cy="${y}" r="${r}" fill="#FFE9C4" opacity="${o}"/>`;
+  const [gx, gy] = him ? [66, 32] : [104, 74];
+  h += `<path d="M${gx} ${gy - 15}l2.4 12.6 12.6 2.4-12.6 2.4-2.4 12.6-2.4-12.6-12.6-2.4 12.6-2.4Z" fill="#FFFFFF" opacity=".95"/>`;
+  h += ctext(c, 180, 324, title, { size: 40, weight: 900, max: 318, fill: g });
+  h += ctext(c, 180, 352, sub, { size: 13.5, weight: 600, fill: c.ink2, max: 312 });
+  if (byCount && st.mark) h += ctext(c, 180, 382, T('And {v} lifted in total!', { v: `${compact(st.mark)} ${U()}` }), { size: 13.5, weight: 800, fill: c.gold[1], max: 312 });
+  const defs = `${grad(c.id + 'g', c.gold)}${glow(c.id + 'r', light, 0.34)}${glow(c.id + 'f', light, 0.5)}<linearGradient id="${c.id}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".5"/><stop offset=".25" stop-color="${light}" stop-opacity=".22"/><stop offset="1" stop-color="${light}" stop-opacity="0"/></linearGradient><clipPath id="${c.id}c"><rect x="1.5" y="1.5" width="${CARD_W - 3}" height="300" rx="25"/></clipPath>`;
+  return { k: c.k, label: c.label, bg: c.bg1, svg: cardFrame(c, h, defs) };
 }
 // an exercise's best working set: the heaviest, then the most reps, the longest, the farthest
 function bestSet(x) {
@@ -4032,13 +4388,13 @@ function cardExercises(st) {
   let defs = '';
   list.slice(0, 6).forEach((x, i) => {
     const ex = getEx(x.exId), col = i % cols, row = Math.floor(i / cols), tx = cx_(c, x0 + col * (tw + gx), tw), ty = y0 + row * (th + gy), clip = `${c.id}c${i}`;
-    const pic = photos.get(x.exId) || (artOf(x.exId) || []).slice(-1)[0];
+    const pic = photos.get(x.exId) || '';
     const sets = x.sets.filter(s => s.done && s.t !== 'W'), best = bestSet(x);
     defs += `<clipPath id="${clip}"><rect x="${tx}" y="${ty}" width="${tw}" height="${th}" rx="14"/></clipPath>`;
     h += `<g clip-path="url(#${clip})"><rect x="${tx}" y="${ty}" width="${tw}" height="${th}" fill="${c.bg2}"/><rect x="${tx}" y="${ty}" width="${tw}" height="${ph}" fill="${pic ? '#EEF1F6' : c.bg1}"/>`;
-    // the drawing's stand-in (the body with this exercise's muscles), shown when there's no picture or it can't load
+    // the body with this exercise's muscles, or your own photo when there is one
     const fh = ph - 6, fb = cardBody(c, BACK_VIEW.has(ex.m) ? 'back' : 'front', bodyHeat([[ex.m, 4], ...ex.sec.map(m => [m, 2])]), tx + tw / 2 - fh / 2, ty + 3, fh, CROPS[figSex()][thumbCrop(ex)]);
-    h += pic ? `<g data-fb="${i}" display="none"><rect x="${tx}" y="${ty}" width="${tw}" height="${ph}" fill="${c.bg1}"/>${fb}</g><image data-i="${i}" href="${esc(pic)}" x="${tx + 4}" y="${ty + 3}" width="${tw - 8}" height="${ph - 6}" preserveAspectRatio="xMidYMid ${photos.get(x.exId) ? 'slice' : 'meet'}"/>` : fb;
+    h += pic ? `<g data-fb="${i}" display="none"><rect x="${tx}" y="${ty}" width="${tw}" height="${ph}" fill="${c.bg1}"/>${fb}</g><image data-i="${i}" href="${esc(pic)}" x="${tx + 4}" y="${ty + 3}" width="${tw - 8}" height="${ph - 6}" preserveAspectRatio="xMidYMid slice"/>` : fb;
     h += `</g>`;
     if (prIds.has(x.exId)) h += `<circle cx="${tx + (c.rtl ? 14 : tw - 14)}" cy="${ty + 14}" r="11" fill="${c.gold[1]}"/>${TROPHY('#1B1000', tx + (c.rtl ? 14 : tw - 14) - 7, ty + 7, 0.14)}`;
     const textX = (c.rtl ? CARD_W - tx - tw : tx) + 10;
@@ -4104,7 +4460,7 @@ function rankCard(o, tier, kick, setText, sub, more, k) {
   h += `<g fill="none" stroke="${t.c[1]}"><circle cx="180" cy="114" r="92" stroke-opacity=".22" stroke-width="1.2"/><circle cx="180" cy="114" r="104" stroke-opacity=".35" stroke-width="1.4" stroke-dasharray="1.5 7" stroke-linecap="round"/><circle cx="180" cy="114" r="120" stroke-opacity=".12" stroke-width="1"/></g>`;
   const glint = (x, y, r, op) => `<path d="M${x} ${y - r}Q${x + r * 0.16} ${y - r * 0.16} ${x + r} ${y}Q${x + r * 0.16} ${y + r * 0.16} ${x} ${y + r}Q${x - r * 0.16} ${y + r * 0.16} ${x - r} ${y}Q${x - r * 0.16} ${y - r * 0.16} ${x} ${y - r}Z" fill="#FFFFFF" opacity="${op}"/>`;
   h += glint(70, 64, 6, 0.85) + glint(296, 52, 5, 0.75) + glint(300, 170, 7, 0.9) + glint(58, 176, 4, 0.6) + glint(250, 28, 3.5, 0.6);
-  h += RK.emblem(tier, c.id + 'em', tierName(tier)).replace('<svg class="rank-emb"', '<svg x="104" y="30" width="152" height="168"');
+  h += rankPic(tier, 88, 22, 184);
   h += ctext({ ...c, rtl: false }, 180, 222, kick.toLocaleUpperCase(LOC), { size: 12, weight: 800, fill: t.c[1], ls: 3, max: 300 });
   h += `<text x="180" y="264" font-size="${fitText(tierName(tier).toLocaleUpperCase(LOC), 312, 44, 900, c.font, 26)[1]}" font-weight="900" fill="${g}" text-anchor="middle" letter-spacing="1">${esc(tierName(tier).toLocaleUpperCase(LOC))}</text>`;
   h += ctext(c, 180, 292, ex.name, { size: 18, weight: 800, max: 312 });
@@ -4112,7 +4468,7 @@ function rankCard(o, tier, kick, setText, sub, more, k) {
   // below: the muscle that earned it, plated in the rank's metal, and how far it is to the next rank
   h += `<rect x="20" y="330" width="320" height="82" rx="16" fill="${c.bg2}" stroke="${c.line}"/>`;
   const box = CROPS[figSex()][thumbCrop(ex)], tx = cx_(c, 28, 66);
-  h += `<g clip-path="url(#${c.id}m)"><rect x="${tx}" y="338" width="66" height="66" fill="${c.bg1}"/>${bodyArt(c, BACK_VIEW.has(ex.m) ? 'back' : 'front', [[metalRamp(t, 'dark'), ex.m === 'fullbody' ? FULL_BODY : [ex.m], tier >= 3]], tx, 338, 66, box)}</g>`;
+  h += `<g clip-path="url(#${c.id}m)"><rect x="${tx}" y="338" width="66" height="66" fill="${c.bg1}"/>${bodyArt(c, BACK_VIEW.has(ex.m) ? 'back' : 'front', [[metalRamp(t), ex.m === 'fullbody' ? FULL_BODY : [ex.m]]], tx, 338, 66, box)}</g>`;
   let y = 354;
   if (sub) { h += ctext(c, 106, y, sub, { size: 11.5, weight: 700, fill: c.ink2, anchor: 'start', max: 222 }); y += 10; }
   if (tier < 8 && o.now.tier === tier) {
@@ -4134,12 +4490,12 @@ function cardRankUp(st) {
 function cardRanks(st) {
   const c = cardCtx('ranks', T('Ranks')), rows = st.rankRows, all = overallRank(rows), was = overallRank(rows, 'was'), t = RK.TIERS[all.tier];
   let h = `<circle cx="180" cy="70" r="150" fill="url(#${c.id}r)"/>`;
-  h += RK.emblem(all.tier, c.id + 'em', tierName(all.tier)).replace('<svg class="rank-emb"', `<svg x="${cx_(c, 28, 66)}" y="30" width="66" height="73"`);
-  h += ctext(c, 108, 54, T('Your rank').toLocaleUpperCase(LOC), { size: 10.5, weight: 800, fill: c.ink2, ls: 1.6, anchor: 'start', max: 220 });
+  h += rankPic(all.tier, cx_(c, 22, 80), 28, 80);
+  h += ctext(c, 108, 54, T('Overall rank').toLocaleUpperCase(LOC), { size: 10.5, weight: 800, fill: c.ink2, ls: 1.6, anchor: 'start', max: 220 });
   h += ctext(c, 108, 88, tierName(all.tier).toLocaleUpperCase(LOC), { size: 30, weight: 900, fill: t.c[1], anchor: 'start', max: 230 });
   h += ctext(c, 108, 108, TN(rows.length, 'from {n} lift', 'from {n} lifts'), { size: 11.5, weight: 600, fill: c.ink2, anchor: 'start', max: 220 });
   // start and now, front and back
-  const fig = (view, mr, x) => bodyArt(c, view, tierGroups(mr, 'dark'), x, 130, 146);
+  const fig = (view, mr, x) => bodyArt(c, view, tierGroups(mr), x, 130, 146);
   const mw = muscleRanks(rows, 'was'), mn = muscleRanks(rows), [L, R] = c.rtl ? [186, 22] : [22, 186];
   h += fig('front', mw, L) + fig('back', mw, L + 76) + fig('front', mn, R) + fig('back', mn, R + 76);
   h += `<path d="M${c.rtl ? 186 : 174} 207 l${c.rtl ? -12 : 12} 0 m${c.rtl ? 5 : -5} -5 l${c.rtl ? -5 : 5} 5 l${c.rtl ? 5 : -5} 5" stroke="${c.ink2}" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -4237,13 +4593,14 @@ function finishScreen(id, mode = 'new') {
   const bk = blockAt(w.start), bn = workoutsIn(...blockRange(bk)).indexOf(w) + 1;
   const sub = past ? `${fmtDate(w.start)} · ${T('Workout #{n}', { n: st.n })}` : fresh && (st.count || st.n === 1) ? `${w.name} · ${fmtDate(w.start)}`
     : fresh && st.baselines.length && state.blocks.length > 1 && bn > 0 ? `${blkName(bk)} · ${T('session {n}', { n: bn })} · ${w.name}` : `${T('Your workout number {n}', { n: st.n })} · ${w.name}`;
-  const face = st.count ? `<b>${st.n}</b>` : mood === 'done' ? icon('check') : icon('trophy');
+  // who stands on the stage: him, with what this workout trained lit
+  const F = finSet(st.muscles, { gold: !!(st.count || st.mark || st.prs.length), show: fresh && !calm() });
   const maxM = st.muscles.length ? st.muscles[0][1] : 1, more = past ? null : tplMore(w), felt = w.feel;
   let cur = 0, timer = null;
-  // light that runs out from the medal as it lands: streaks, and sparks that drift up
-  const streaks = Array.from({ length: 14 }, (_, i) => `<i style="--a:${Math.round(i * 360 / 14 + Math.random() * 12)}deg; --r:${Math.round(60 + Math.random() * 60)}px; --d:${(Math.random() * 0.12).toFixed(2)}s"></i>`).join('');
-  const sparks = Array.from({ length: 12 }, (_, i) => { const a = (i / 12) * Math.PI * 2 + Math.random() * 0.5, d = 55 + Math.random() * 60;
-    return `<i style="--x:${Math.round(Math.cos(a) * d)}px; --y:${Math.round(Math.sin(a) * d * 0.85 - 10)}px; --d:${(Math.random() * 0.3).toFixed(2)}s; --s:${(0.5 + Math.random() * 0.7).toFixed(2)}"></i>`; }).join('');
+  // the light as he locks the pose: a flash, a ring, sparks that drift up, and the cameras going off behind him
+  const sparks = Array.from({ length: 14 }, (_, i) => { const a = (i / 14) * Math.PI * 2 + Math.random() * 0.5, d = 90 + Math.random() * 90;
+    return `<i style="--x:${Math.round(Math.cos(a) * d)}px; --y:${Math.round(Math.sin(a) * d * 0.85 - 24)}px; --d:${(Math.random() * 0.3).toFixed(2)}s; --s:${(0.5 + Math.random() * 0.7).toFixed(2)}"></i>`; }).join('');
+  const snaps = Array.from({ length: 9 }, (_, i) => `<i style="--x:${Math.round((i % 2 ? 72 : 4) + Math.random() * 24)}%; --y:${Math.round(22 + Math.random() * 46)}%; --d:${(0.15 + i * 0.27 + Math.random() * 0.2).toFixed(2)}s"></i>`).join('');
   const pics = new Map();
   const prep = i => { if (cards[i] && !pics.has(i)) pics.set(i, cardPNG(cards[i]).catch(() => null)); return pics.get(i); };
   const def = openSheet({
@@ -4254,7 +4611,7 @@ function finishScreen(id, mode = 'new') {
       <header class="fin-top"><button class="fin-btn" data-a="sheetClose" aria-label="${T('Close')}">${icon('x')}</button><button class="fin-btn" data-a="finShare" aria-label="${T('Share')}">${icon('share')}</button></header>
       <div class="sheet-body fin-body">
         <section class="fin-hero">
-          <div class="fin-medal" aria-hidden="true"><span class="fin-rays"></span>${fresh ? `<span class="fin-halo"></span><span class="fin-wave"></span><span class="fin-wave w2"></span><span class="fin-flash"></span><span class="fin-streaks">${streaks}</span><span class="fin-sparks">${sparks}</span>` : ''}${finRibbon()}${finLaurel()}<svg class="fin-ring" viewBox="0 0 120 120"><circle cx="60" cy="60" r="54" pathLength="100"/><circle class="arc" cx="60" cy="60" r="54" pathLength="100"/></svg><span class="fin-face">${finCoin()}${face}</span></div>
+          ${finStage(w.id, fresh ? `<span class="fin-snaps" aria-hidden="true">${snaps}</span><span class="fin-flash" aria-hidden="true"></span><span class="fin-wave" aria-hidden="true"></span><span class="fin-sparks" aria-hidden="true">${sparks}</span>` : '')}
           <h1 class="fin-title">${title.split(' ').map((wd, i) => `<span class="w" style="--i:${i}">${esc(wd)}</span>`).join(' ')}</h1>
           <p class="fin-sub">${esc(sub)}</p>
         </section>
@@ -4275,6 +4632,7 @@ function finishScreen(id, mode = 'new') {
     </div>`,
     onInput: el => { if (el.dataset.f === 'wnote') { w.note = el.value; save(); } },
     onClose: () => {
+      if (ui.fin === F) ui.fin = null;
       // back on Train, the workout's plate slides onto the week's bar
       if (!fresh) { if (w.feel !== felt) render(); return; }
       ui.plateIn = true;
@@ -4325,49 +4683,55 @@ function finishScreen(id, mode = 'new') {
     clearTimeout(timer); timer = setTimeout(() => prep(cur), 250);
   }, { passive: true });
   setTimeout(() => prep(0), 1200);
-  const still = calm(), fin = $('.fin', el), medal = $('.fin-medal', el);
+  const still = calm(), fin = $('.fin', el), stage = $('.fin-stage', el);
   if (fresh) {
-    // the medal lands in the middle of the screen, then rises to its place above the words and the cards
-    if (!still) {
-      const r = medal.getBoundingClientRect(), f = fin.getBoundingClientRect();
-      medal.style.setProperty('--mx', `${Math.round(f.left + f.width / 2 - r.left - r.width / 2)}px`);
-      medal.style.setProperty('--my', `${Math.round(f.top + f.height * 0.4 - r.top - r.height / 2)}px`);
-    }
     const cols = fxColors(mood === 'done' ? 'party' : 'gold'), shells = mood === 'milestone' ? 5 : mood === 'pr' ? 3 : 2;
     const at = (ms, fn) => setTimeout(() => { if (el.isConnected && !el.classList.contains('out')) fn(); }, still ? 0 : ms);
-    // as it lands: confetti from the medal, the fanfare and a stronger tap; as the cards come in, two cannons
-    // from the bottom corners; then fireworks, more of them for a record or a milestone
-    at(780, () => {
-      const m = medal.getBoundingClientRect();
-      confetti(m.left + m.width / 2, m.top + m.height / 2, { n: 160, colors: cols, power: 1.15 });
+    let until = Infinity;
+    // he locks the pose: the flash, confetti, the fanfare and a stronger tap; then the words and the cards, two cannons
+    // from the bottom corners, and fireworks, more of them for a record or a milestone
+    F.hit = () => {
+      if (fin.classList.contains('hit')) return;
+      F.done = true; until = performance.now() + 1500;
+      fin.classList.add('hit');
+      const r = stage.getBoundingClientRect();
+      confetti(r.left + r.width / 2, r.top + r.height * 0.45, { n: 150, colors: cols, power: 1.2 });
+      if (F.live && B3.E) B3.E.flex(1.5);
       fanfare(true);
       hapticBurst();
-    });
-    at(1950, () => {
-      confetti(0, innerHeight * 0.8, { n: 70, colors: cols, angle: -Math.PI / 3, spread: 0.7, power: 1.6 });
-      confetti(innerWidth, innerHeight * 0.8, { n: 70, colors: cols, angle: -Math.PI * 2 / 3, spread: 0.7, power: 1.6 });
-    });
-    for (let i = 0; i < shells; i++) at(2400 + i * 560, () => firework(fin.getBoundingClientRect(), cols, i % 2 ? 1 : -1));
-    countUp($('.fin-card[data-i="' + (cards[0].k === 'milestone' ? 1 : 0) + '"]', el), 2250);
+      at(1100, () => {
+        confetti(0, innerHeight * 0.8, { n: 70, colors: cols, angle: -Math.PI / 3, spread: 0.7, power: 1.6 });
+        confetti(innerWidth, innerHeight * 0.8, { n: 70, colors: cols, angle: -Math.PI * 2 / 3, spread: 0.7, power: 1.6 });
+      });
+      for (let i = 0; i < shells; i++) at(1500 + i * 560, () => firework(fin.getBoundingClientRect(), cols, i % 2 ? 1 : -1));
+      countUp($('.fin-card[data-i="' + (cards[0].k === 'milestone' ? 1 : 0) + '"]', el), 700);
+      setTimeout(seen, still ? 0 : 900);
+      if (F.live && !ui.finTip) { ui.finTip = true; at(1700, () => { if (B3.at === stage) b3Say(stage, T('Tap for the next pose')); }); }
+    };
+    finShowtime(F, at);
+    // it waits for him only when he's ready to go; whatever happens, the words and the cards come
+    const live = !still && b3Can() && B3.st === 'ready';
+    at(live ? 5200 : 750, () => { if (F.live) F.skip(); else F.hit(); });
     // a tap while it plays (not on a button) skips to the end of it
-    const until = performance.now() + 2600;
     if (!still) fin.addEventListener('pointerdown', e => {
       if (performance.now() > until || e.target.closest('button, textarea')) return;
+      // with him on the stage, the first tap brings the pose forward and the next one the rest; without, it all comes at once
+      if (!F.done) { F.skip(); if (F.live) return; }
       for (const a of fin.getAnimations({ subtree: true })) if (isFinite(a.effect.getComputedTiming().endTime)) a.finish();
     });
   }
-  // the stage light belongs to the medal: it fades as you scroll away from it
+  // the light belongs to the stage: it fades as you scroll away from it
   const scr = $('.fin-body', el), light = $('.fin-light', el);
   if (scr && light) scr.addEventListener('scroll', () => light.style.setProperty('--away', Math.min(1, scr.scrollTop / 420).toFixed(2)), { passive: true });
   // the records and the bars for each muscle come in as they're scrolled to
-  const seen = () => {
+  function seen() {
     if (!el.isConnected) return;
     const parts = $$('.fin-prs, .fin-ms', el);
     if (still || !window.IntersectionObserver) { parts.forEach(p => p.classList.add('go')); return; }
     const io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { e.target.classList.add('go'); io.unobserve(e.target); } }, { root: $('.fin-body', el), threshold: 0.25 });
     parts.forEach(p => io.observe(p));
-  };
-  if (fresh && !still) setTimeout(seen, 2300); else seen();
+  }
+  if (!fresh) seen();
   return def;
 }
 // one exercise of a workout as a template's entry (old: the entry it replaces, for its note and targets)
@@ -4802,17 +5166,15 @@ function exCardHTML(w, i, focus) {
   }
   return h + `</article>`;
 }
-// the picture across the top of an exercise: your photo, the start and finish illustrations, or the muscle map
+// the picture across the top of an exercise: your photo, the movement (live in 3D where it can be), or its muscles
 function exHero(exId, i) {
-  const ex = getEx(exId), photo = photos.get(exId), art = artOf(exId);
+  const ex = getEx(exId), photo = photos.get(exId), art = photo ? null : artOf(exId), note = art ? artNote(exId) : '', live = !photo && b3Hero(exId);
   // moving: start and finish in one place, one fading into the other through the rep; still: side by side
-  const mv = !photo && art && art.length > 1 && motionOn();
+  const mv = art && motionOn();
   const inner = photo ? `<img class="own" src="${photo}" alt="${T('Your photo of {name}', { name: esc(ex.name) })}">`
-    : mv ? `<span class="hero-pic">${art.map((u, n) => `<img class="f${n}" src="${u}" alt="${n ? '' : esc(ex.name)}" decoding="async" data-art="${esc(exId)}">`).join('')}</span>`
-    : art ? art.map((u, n) => `<img src="${u}" alt="${n ? '' : esc(ex.name)}" decoding="async" data-art="${esc(exId)}">`).join(art.length > 1 ? icon('right', 'arr') : '')
+    : art ? `<span class="hero-pic${mv ? '' : ' two'}"${mv ? ' data-mv="pic"' : ''}>${artFrames(exId, art, ex.name)}</span>`
     : heroMaps(ex);
-  const note = !photo && art ? artNote(exId) : '';
-  return `<button class="exc-hero ${photo ? 'photo' : art ? 'art' + artKind(exId) : 'maps'}${note ? ' noted' : ''}"${mv ? ' data-mv="pic"' : ''} data-a="exInfo" data-e="${i}" data-callout="TGT:${esc(MUSCLES[ex.m].toUpperCase())} // ${esc(EQUIP[ex.eq].toUpperCase())}" aria-label="${T('How to do {name}', { name: esc(ex.name) })}">${inner}${note ? `<span class="hero-note">${T('Similar picture: {note}', { note: esc(note.charAt(0).toLowerCase() + note.slice(1)) })}</span>` : ''}${scoreOf(exId) != null ? `<span class="hero-tag">${icon('flask', 'inline')} ${T('Est. {score}/10 · how it works', { score: scoreOf(exId) })}</span>` : art && !photo ? `<span class="hero-tag">${T('How to')}</span>` : ''}</button>`;
+  return `<button class="exc-hero ${photo ? 'photo' : art ? 'art' : 'maps'}"${live ? ` data-b3="hero" data-ex="${esc(exId)}"` : ''} data-a="exInfo" data-e="${i}" data-callout="TGT:${esc(MUSCLES[ex.m].toUpperCase())} // ${esc(EQUIP[ex.eq].toUpperCase())}" aria-label="${T('How to do {name}', { name: esc(ex.name) })}">${inner}${note ? `<span class="hero-note">${T('Shown: {name}', { name: esc(note) })}</span>` : ''}${scoreOf(exId) != null ? `<span class="hero-tag">${icon('flask', 'inline')} ${T('Est. {score}/10 · how it works', { score: scoreOf(exId) })}</span>` : art ? `<span class="hero-tag">${T('How to')}</span>` : ''}</button>`;
 }
 // the part of the body the exercise works, front and back, big
 const heroMaps = ex => `<span class="hero-maps">${figure('front', ex, thumbCrop(ex), true)}${figure('back', ex, thumbCrop(ex), true)}</span>`;
@@ -6277,16 +6639,19 @@ function exerciseSheet(exId) {
         : k === 'dur' || k === 'wdur' ? [[T('Longest'), rec.sec ? fmtClock(rec.sec) : '—'], [T('Sessions'), rec.sessions]]
         : [[T('Farthest'), rec.dist ? dispDist(rec.dist, k) + ' ' + distUnit(k) : '—'], [T('Sessions'), rec.sessions]];
       const yt = 'https://www.youtube.com/results?search_query=' + encodeURIComponent((ex.en || ex.name) + ' exercise form');
-      const photo = photos.get(exId), art = artOf(exId);
+      const photo = photos.get(exId), art = artOf(exId), mvm = moveOf(exId);
       return `${sheetHead(esc(ex.name), ex.custom ? `<button class="btn sm" data-a="editCustom">${icon('edit')}${T('Edit')}</button>` : '')}
       <div class="sheet-body pad exd">${ex.en ? `<p class="exd-en" lang="en" dir="ltr">${esc(ex.en)}</p>` : ''}
         <div class="exd-hero">${photo ? `<img class="exd-photo" src="${photo}" alt="${T('Your photo of {name}', { name: esc(ex.name) })}">` : ''}
-          ${art ? `<figure class="exd-art ${art.length > 1 ? motionOn() ? 'moving' : 'still' : ''}${artKind(exId)}"${art.length > 1 && motionOn() ? ' data-mv="pic"' : ''}>${artFrames(exId, art, ex.name)}${art.length > 1 && motionOn() ? '<span class="exd-step"><i></i><i></i></span>' : ''}<figcaption>${artNote(exId) ? `<b class="similar">${icon('info', 'inline')} ${T('Similar picture. {note}.', { note: esc(artNote(exId)) })}</b>` : ''}<span>${T('Illustration: {credit}', { credit: artCredit(exId) })}</span></figcaption></figure>` : ''}
-          <div class="exd-map"><figure>${figure('front', ex, 'full', true, true)}<figcaption>${T('Front')}</figcaption></figure><figure>${figure('back', ex, 'full', true, true)}<figcaption>${T('Back')}</figcaption></figure></div></div>
+          ${mvm && (art || b3Can()) ? `<figure class="exd-mv" data-b3="mv" data-ex="${esc(exId)}"><div class="b3-stage">${art ? `<span class="mv-pic${motionOn() ? '' : ' two'}"${motionOn() ? ' data-mv="pic"' : ''}>${artFrames(exId, art, ex.name)}</span>` : ''}</div>
+            <div class="b3-ctl"><button class="b3-pp" data-a="b3Play" aria-label="${T('Pause')}">${icon('pause')}</button><input type="range" class="b3-scrub" min="0" max="1000" value="0" aria-label="${T('Move through the rep')}"><button class="b3-slow" data-a="b3Slow" aria-pressed="false">${T('Slow')}</button></div>
+            <figcaption>${mvm.same ? '' : `<b>${T('Shown: {name}', { name: esc(T(mvm.name)) })}</b>`}<span>${esc(T(mvm.cue))}</span></figcaption></figure>` : ''}
+          <div class="exd-map" data-b3="map" data-ex="${esc(exId)}"><div class="b3-stage">${figure('front', ex, 'full', true, true)}${figure('back', ex, 'full', true, true)}</div>
+            <p class="exd-sides"><span>${T('Front')}</span><span>${T('Back')}</span></p></div></div>
         ${muscleKey(ex)}
         <div class="exd-legend"><button class="btn sm" data-a="photo">${icon('camera')}${photo ? T('Change photo') : T('Add your own photo')}</button>${photo ? `<button class="btn sm ghost" data-a="photoDel">${T('Remove photo')}</button>` : ''}</div>
         ${steps ? `<details class="howto" ${st.howto ? 'open' : ''}><summary data-a="howto">${icon('info')}${T('How to do it')}<span class="muted">${TN(steps.length, '{n} step', '{n} steps')}</span>${icon('down', 'chev')}</summary>
-          <ol class="steps">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol><p class="muted small">${T('Instructions from the open {link} (MIT).', { link: '<a href="https://github.com/hasaneyldrm/exercises-dataset" target="_blank" rel="noopener">exercises-dataset</a>' })}</p></details>` : ''}
+          ${drawingHTML(exId)}<ol class="steps">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol><p class="muted small">${T('Instructions from the open {link} (MIT).', { link: '<a href="https://github.com/hasaneyldrm/exercises-dataset" target="_blank" rel="noopener">exercises-dataset</a>' })}</p></details>` : ''}
         ${scienceHTML(exId)}
         <div class="exd-tags"><span class="pill">${esc(MUSCLES[ex.m])}</span>${ex.sec.map(m => `<span class="pill quiet">${esc(MUSCLES[m])}</span>`).join('')}<span class="pill quiet">${esc(EQUIP[ex.eq])}</span><span class="pill quiet">${esc(KINDS[k])}</span>
           <a class="btn sm ghost" href="${yt}" target="_blank" rel="noopener">${icon('external')}${T('Watch how it’s done')}</a></div>
@@ -6344,12 +6709,14 @@ function exerciseSheet(exId) {
 const RK = window.LS_RANKS;
 const rankOn = () => !!(RK && state.settings.ranks && state.body && state.body.bw > 0);
 const tierName = i => T(RK.TIERS[i].name);
-// what a rank's symbol is and what it stands for: "Anvil: strength being forged"
-const tierMean = i => T('{symbol}: {meaning}', { symbol: T(RK.TIERS[i].sym), meaning: T(RK.TIERS[i].mean) });
+// what a rank stands for, in a few words
+const tierMean = i => T(RK.TIERS[i].mean);
 const tierColor = i => RK.TIERS[i].c[1];
-let embSeq = 0;
-// at list sizes (xs) the emblem leaves out its glow, rays and sparkles
-const emblem = (i, cls = '') => `<span class="rank-e ${cls}">${RK.emblem(i, 'e' + (++embSeq), tierName(i), /\b(xs|sm)\b/.test(cls))}</span>`;
+// its name as text: a deeper shade on light pages, so silver, gold and platinum can be read
+const tierInk = i => darkNow() ? tierColor(i) : `color-mix(in srgb, ${tierColor(i)} ${[75, 70, 55, 51, 51, 74, 78, 87, 50][i]}%, #000)`;
+const emblem = (i, cls = '') => `<span class="rank-e ${cls}"><img src="${rankImg(i, /\b(xs|sm|tier)\b/.test(cls))}" alt="${esc(tierName(i))}" loading="lazy" decoding="async" draggable="false"></span>`;
+// the same picture inside a share card
+const rankPic = (i, x, y, w) => `<image data-body="1" href="${rankImg(i)}" x="${x}" y="${y}" width="${w}" height="${w}"/>`;
 const basisMemo = new Map();
 function rankBasis(id) {
   const ex = getEx(id), key = `${id}|${ex.name}|${ex.eq}|${ex.k}|${ex.uni}`;
@@ -6463,18 +6830,22 @@ function overallRank(rows, when = 'now') {
   return { score, tier, frac: tier === 8 ? 1 : score - tier };
 }
 // each muscle with a rank, plated in its rank's metal; the higher ranks glow
-function tierGroups(mr, src) {
+function tierGroups(mr) {
   const by = {};
   for (const [m, sc] of Object.entries(mr)) for (const mm of m === 'fullbody' ? FULL_BODY : [m]) { const t = Math.min(8, Math.floor(sc)); if (by[mm] == null || t > by[mm]) by[mm] = t; }
   const g = [];
-  for (let t = 0; t <= 8; t++) { const keys = Object.keys(by).filter(k => by[k] === t); if (keys.length) g.push([metalRamp(RK.TIERS[t], src), keys, t >= 5]); }
+  for (let t = 0; t <= 8; t++) { const keys = Object.keys(by).filter(k => by[k] === t); if (keys.length) g.push([metalRamp(RK.TIERS[t]), keys, t > 3 ? RK.TIERS[t].glow || RK.TIERS[t].c[1] : '', t > 5 ? 1 : .6]); }
   return g;
 }
 // the two views of your ranks, for the page: the light render in light mode
 function rankBody(mr, cls = '') {
   const src = darkNow() ? 'dark' : 'light', c = { id: 'rk', bodyRamp: src === 'dark' ? [[0, '#050507'], [BD_MID.dark, '#686B75'], [1, '#D2D5DC']] : [[0, '#000000'], [1, '#FFFFFF']] };
-  return `<span class="rank-body ${cls}">${['front', 'back'].map(v => bodyArt(c, v, tierGroups(mr, src), 0, 0, 119, BD_BOX, src)).join('')}</span>`;
+  return `<span class="rank-body ${cls}">${['front', 'back'].map(v => bodyArt(c, v, tierGroups(mr), 0, 0, 119, BD_BOX, src)).join('')}</span>`;
 }
+// the overall rank is its own thing: no percentile, just what it's made of
+const rankAbout = n => TN(n, 'Your composite strength rank, from {n} ranked exercise so far.', 'Your composite strength rank across {n} ranked exercises.');
+// whose standards they are, right where they're used; a tap changes them
+const rankProfile = () => { const p = state.body; return `<button class="rank-prof" data-a="rankSetup">${[signed(fmtW(p.bw, 1)), p.sex === 'F' ? T('Female') : T('Male'), p.age ? T('Age {n}', { n: p.age }) : ''].filter(Boolean).join('<span class="dot"> · </span>')}${icon('edit')}</button>`; };
 const perText = b => b.per === 'hand' ? T('per dumbbell') : b.per === 'side' ? T('per side') : b.per === 'total' ? T('with your bodyweight') : '';
 // how far along: the share of the way to the next tier, and how much more that takes
 function rankNext(o) {
@@ -6482,7 +6853,7 @@ function rankNext(o) {
   return T('{w} more for {tier}', { w: fmtW(Math.max(0.1, o.now.next - o.load), 1), tier: tierName(o.now.tier + 1) });
 }
 const rankRow = o => `<button class="rank-row" data-a="openEx" data-id="${o.id}">${emblem(o.now.tier, 'sm')}
-  <span class="rank-n"><b>${esc(getEx(o.id).name)}</b><small><span style="color:${tierColor(o.now.tier)}">${tierName(o.now.tier)}${o.b.conf === 'rough' ? ' ≈' : ''}</span> · ${T('est. 1RM {w}', { w: fmtW(o.load, 1) })}${o.b.per ? ` ${perText(o.b)}` : ''}</small>
+  <span class="rank-n"><b>${esc(getEx(o.id).name)}</b><small><span style="color:${tierInk(o.now.tier)}">${tierName(o.now.tier)}${o.b.conf === 'rough' ? ' ≈' : ''}</span> · ${T('est. 1RM {w}', { w: fmtW(o.load, 1) })}${o.b.per ? ` ${perText(o.b)}` : ''}</small>
   <span class="rank-bar" style="--tc:${tierColor(Math.min(8, o.now.tier + 1))}"><i style="width:${Math.round(o.now.frac * 100)}%"></i></span><small class="rank-to">${esc(rankNext(o))}</small></span></button>`;
 // the Progress page: your overall rank, your muscles from where you started to now, and your best lifts
 function ranksSection() {
@@ -6494,27 +6865,45 @@ function ranksSection() {
   if (!rows.length) return `<section class="card rank-card rank-empty">${emblem(0, 'md dim')}<div><b>${T('Lift ranks')}</b><p class="muted">${T('Log a set of a ranked exercise (a squat, press, row, pulldown, curl…) and its rank shows here.')}</p></div></section>`;
   const all = overallRank(rows), was = overallRank(rows, 'was');
   return `<section class="card rank-card">
-    <button class="rank-top" data-a="rankAll" style="--tc:${tierColor(all.tier)}">${emblem(all.tier, 'xl')}<span class="rank-top-t"><span class="eyebrow">${T('Your rank')}</span><b>${tierName(all.tier)}</b>
-      <span class="rank-means">${tierMean(all.tier)}</span>
-      <span class="rank-track" role="img" aria-label="${T('Rank {n} of 9', { n: all.tier + 1 })}">${RK.TIERS.map((t, k) => `<i class="${k < all.tier ? 'on' : k === all.tier ? 'cur' : ''}" style="--c:${tierColor(k)};--p:${k === all.tier ? Math.max(8, Math.round(all.frac * 100)) : 0}%"></i>`).join('')}</span>
-      <small>${all.tier < 8 ? T('{p}% of the way to {tier}', { p: Math.round(all.frac * 100), tier: tierName(all.tier + 1) }) : T('The top rank')} · ${TN(rows.length, 'from {n} lift', 'from {n} lifts')}</small></span></button>
+    ${rankStage(all.tier, T('Overall rank'))}
+    <div class="rank-way" style="${tierVars(all.tier)}"><span class="rank-track" role="img" aria-label="${T('Rank {n} of 9', { n: all.tier + 1 })}">${RK.TIERS.map((t, k) => `<i class="${k < all.tier ? 'on' : k === all.tier ? 'cur' : ''}" style="--c:${tierColor(k)};--p:${k === all.tier ? Math.max(8, Math.round(all.frac * 100)) : 0}%"></i>`).join('')}</span>
+      <b>${all.tier < 8 ? T('{p}% of the way to {tier}', { p: Math.round(all.frac * 100), tier: tierName(all.tier + 1) }) : T('The top rank')}</b>
+      <p>${rankAbout(rows.length)}</p>${rankProfile()}</div>
     <div class="rank-maps"><figure>${rankBody(muscleRanks(rows, 'was'))}<figcaption>${TC('Start', 'rank')} · ${was ? tierName(was.tier) : '—'}</figcaption></figure><span class="rank-arrow">${icon(RTL ? 'left' : 'right')}</span><figure>${rankBody(muscleRanks(rows))}<figcaption>${T('Now')} · ${tierName(all.tier)}</figcaption></figure></div>
-    <div class="rank-list">${rows.slice(0, 4).map(rankRow).join('')}</div>
-    <div class="row-btns left"><button class="btn sm" data-a="rankAll">${T('All your ranks')}</button><button class="btn sm ghost" data-a="rankSetup">${T('Bodyweight {w}', { w: fmtW(state.body.bw, 1) })}</button></div>
+    <div><h3 class="sub-h rank-lh">${T('Lift ranks')}</h3><p class="muted small rank-lp">${T('Each one is a rank for that exercise alone.')}</p><div class="rank-list">${rows.slice(0, 4).map(rankRow).join('')}</div></div>
+    <div class="row-btns left"><button class="btn sm" data-a="rankAll">${T('All your ranks')}</button></div>
   </section>`;
 }
-// every rank, grouped by how sure it is, and how they work
-function ranksSheet() {
-  const st = { pick: null };
+// the moves a rank can do, once the live one is there
+const rankMoves = i => !window.LS_RANK3D || !r3Can() ? '' : window.LS_RANK3D.MOVES[i].map((m, k) => `<button data-a="move" data-i="${k}" style="--t:${m.d}s"><i></i><span>${T(m.n)}</span></button>`).join('');
+function r3Moves() { for (const b of $$('.r3-moves')) b.innerHTML = rankMoves(+b.dataset.r); }
+// every rank to look at and play with, then your lifts grouped by how sure each one is, and how they work
+function ranksSheet(at) {
+  const mine = () => { const rows = rankTable(); return rows.length ? overallRank(rows) : null; };
+  const st = { pick: at != null ? at : (mine() || { tier: 0 }).tier };
+  const where = i => { const a = mine(); return !a ? T('Rank {n} of 9', { n: i + 1 }) : i === a.tier ? T('Your overall rank') : i > a.tier ? T('Still ahead of you: rank {n} of 9', { n: i + 1 }) : T('Behind you: rank {n} of 9', { n: i + 1 }); };
+  const arrows = `<button class="r3-go prev" data-a="step" data-d="-1" aria-label="${T('Previous rank')}">${icon(RTL ? 'right' : 'left')}</button><button class="r3-go next" data-a="step" data-d="1" aria-label="${T('Next rank')}">${icon(RTL ? 'left' : 'right')}</button>`;
+  const go = (d, i) => {
+    if (i < 0 || i > 8 || i === st.pick) return;
+    st.pick = i; haptic();
+    const h = $('.r3', d.el), im = $('.r3-still', h), mv = $('.r3-moves', d.el);
+    h.dataset.r3 = i; h.style.cssText = tierVars(i); im.src = rankImg(i); im.alt = tierName(i);
+    $('.r3-top', h).textContent = where(i); $('.r3-name b', h).textContent = tierName(i); $('.r3-name span', h).textContent = tierMean(i);
+    for (const b of $$('.r3-shelf button', d.el)) { const on = +b.dataset.i === i; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+    $('.r3-go.prev', h).disabled = i === 0; $('.r3-go.next', h).disabled = i === 8;
+    mv.dataset.r = i; mv.style.cssText = tierVars(i); r3Moves(); r3Scan();
+  };
   openSheet({
     cls: 'rank-sheet', label: T('Your ranks'),
     render: () => {
-      const rows = rankTable(), groups = [['data', T('From competition records')], ['est', T('Estimated from the big lifts')], ['logs', T('From lifters’ logs: machines and cables')], ['rough', T('Rough: machines and cables')]];
+      const rows = rankTable(), a = mine(), groups = [['data', T('From competition records')], ['est', T('Estimated from the big lifts')], ['logs', T('From lifters’ logs: machines and cables')], ['rough', T('Rough: machines and cables')]];
       return `${sheetHead(T('Your ranks'))}<div class="sheet-body pad">
-        <div class="rank-tiers" role="group" aria-label="${T('The nine ranks')}">${RK.TIERS.map((t, i) => `<button class="${st.pick === i ? 'on' : ''}" data-a="tier" data-i="${i}" aria-pressed="${st.pick === i}" style="--tc:${tierColor(i)}">${emblem(i, 'tier')}<small>${tierName(i)}</small></button>`).join('')}</div>
-        <p class="rank-mean" role="status">${st.pick == null ? T('Tap a rank to see what it stands for.') : `<b style="color:${tierColor(st.pick)}">${tierName(st.pick)}</b> · ${tierMean(st.pick)}`}</p>
+        ${rankStage(st.pick, where(st.pick), arrows.replace('prev" ', `prev" ${st.pick === 0 ? 'disabled ' : ''}`).replace('next" ', `next" ${st.pick === 8 ? 'disabled ' : ''}`), 'big')}
+        <div class="r3-moves" data-r="${st.pick}" style="${tierVars(st.pick)}">${rankMoves(st.pick)}</div>
+        <div class="r3-shelf" role="group" aria-label="${T('The nine ranks')}" style="--done:${a ? ((a.tier + (a.tier === 8 ? 0 : a.frac)) / 8 * 100).toFixed(1) : 0}%">${RK.TIERS.map((t, i) => `<button class="${st.pick === i ? 'on' : ''}" data-a="tier" data-i="${i}" aria-pressed="${st.pick === i}" aria-label="${tierName(i)}">${emblem(i, 'tier')}</button>`).join('')}</div>
+        ${a ? `<div class="rank-way"><p>${rankAbout(rows.length)}</p>${rankProfile()}</div><h3 class="sub-h rank-lh">${T('Lift ranks')}</h3><p class="muted small rank-lp">${T('Each one is a rank for that exercise alone.')}</p>` : ''}
         ${groups.map(([c, h]) => { const g = rows.filter(o => o.b.conf === c); return g.length ? `<h3 class="sub-h">${h}</h3><div class="rank-list">${g.map(rankRow).join('')}</div>` : ''; }).join('')}
-        ${(ups => ups.length ? `<h3 class="sub-h">${T('Rank-ups')}</h3><div class="rank-ups">${ups.slice(0, 30).map(u => `<button class="rank-up-row" data-a="openEx" data-id="${u.id}">${emblem(u.to, 'sm')}<span class="rank-up-t"><b>${esc(getEx(u.id).name)}</b><small>${tierName(u.from)} → <span style="color:${tierColor(u.to)}">${tierName(u.to)}</span></small></span><small class="rank-up-d">${esc(fmtShort(u.at))}</small></button>`).join('')}</div>` : '')(rankUpHistory())}
+        ${(ups => ups.length ? `<h3 class="sub-h">${T('Rank-ups')}</h3><div class="rank-ups">${ups.slice(0, 30).map(u => `<button class="rank-up-row" data-a="openEx" data-id="${u.id}">${emblem(u.to, 'sm')}<span class="rank-up-t"><b>${esc(getEx(u.id).name)}</b><small>${tierName(u.from)} → <span style="color:${tierInk(u.to)}">${tierName(u.to)}</span></small></span><small class="rank-up-d">${esc(fmtShort(u.at))}</small></button>`).join('')}</div>` : '')(rankUpHistory())}
         <h3 class="sub-h">${T('How ranks work')}</h3>
         <div class="prose small rank-how">
           <p>${T('Each exercise is ranked from your best estimated 1RM in the last six months (your best ever if it’s been longer), against people of your sex and bodyweight.')}</p>
@@ -6528,7 +6917,7 @@ function ranksSheet() {
         <div class="rank-src">${RK.SOURCES.map(([h, items]) => `<details><summary><span>${T(h)}</span><small>${items.length}</small></summary><ul>${items.map(([k, note]) => `<li>${rankRef(k)}<span class="rs-t" lang="en">${esc(RK.REFS[k].title)}</span><span class="rs-n">${esc(T(note))}</span></li>`).join('')}</ul></details>`).join('')}</div>
         <div class="row-btns left"><button class="btn" data-a="details">${T('Your details')}</button></div></div>`;
     },
-    actions: { details: () => rankSetup(), tier: (b, d) => { const i = +b.dataset.i; st.pick = st.pick === i ? null : i; haptic(); refreshSheet(d); } }
+    actions: { details: () => rankSetup(), tier: (b, d) => go(d, +b.dataset.i), step: (b, d) => go(d, st.pick + +b.dataset.d), move: b => { if (R3.E && R3.at && R3.E.rank === st.pick && !R3.E.st.up) { R3.E.play(+b.dataset.i); haptic(); } } }
   });
 }
 // a source behind the ranks: a link where there's one to give
@@ -6540,10 +6929,11 @@ const rankSrcOf = b => [...new Set([...(b.conf === 'data' ? ['opl', 'vandenhoek2
 // and what's still a judgement (a variation scaled by a rule of thumb, a machine that reads its own way)
 function slHow(b, lift) {
   const n = RK.SL[b.sl].n, p = Math.round(RK.share(b, state.body) * 100);
-  return (n ? T('From what lifters log: {n} lifts of this exercise on Strength Level, matched level for level against the same lifters’ {lift}. For you that comes to about {p}% of the {lift} standard.', { n: n.toLocaleString(LOC), lift, p })
-    : T('From what lifters log on Strength Level, matched level for level against the same lifters’ {lift}. For you that comes to about {p}% of the {lift} standard.', { lift, p }))
+  return (n ? T('Based on self-reported exercise data ({n} lifts on Strength Level), with percentile-aligned comparisons against the {lift}. For you that comes to about {p}% of the {lift} standard.', { n: n.toLocaleString(LOC), lift, p })
+    : T('Based on self-reported exercise data on Strength Level, with percentile-aligned comparisons against the {lift}. For you that comes to about {p}% of the {lift} standard.', { lift, p }))
+    + ' ' + T('This is an estimated benchmark, not a direct comparison of matched lifters.')
     + (b.k ? ' ' + T('This variation is scaled from the standard one by a rule of thumb.') : '')
-    + (machRank(b) ? ' ' + T('Self-reported, and machines differ: say below how yours reads.') : ' ' + T('Self-reported, so less sure than competition records.'));
+    + (machRank(b) ? ' ' + T('Machines differ too: say below how yours reads.') : '');
 }
 // in an exercise's details: its rank, the ladder for your bodyweight, and how it's worked out
 function rankBlock(id) {
@@ -6558,10 +6948,10 @@ function rankBlock(id) {
     : b.conf === 'est' ? T('Estimated from the {lift} standards: this is usually about {p}% of it.', { lift, p: Math.round(b.r * 100) })
     : T('Rough: estimated from the {lift} standards at about {p}%, and machines differ.', { lift, p: Math.round(b.r * 100) });
   return `<section class="rank-ex">
-    <div class="rank-ex-top" style="--tc:${cur >= 0 ? tierColor(cur) : 'var(--muted)'}">${emblem(Math.max(0, cur), cur < 0 ? 'lg dim' : 'lg')}<div><span class="eyebrow">${T('Rank')}</span><b ${cur >= 0 ? `style="color:${tierColor(cur)}"` : ''}>${cur >= 0 ? tierName(cur) + (b.conf === 'rough' ? ' ≈' : '') : T('Not ranked yet')}</b>${cur >= 0 ? `<small class="rank-ex-mean">${tierMean(cur)}</small>` : ''}
-      <small>${o ? `${T('est. 1RM {w}', { w: fmtW(o.load, 1) })}${b.per ? ' ' + perText(b) : ''} · ${esc(rankNext(o))}` : T('Log a set to get a rank.')}</small></div></div>
+    <button class="rank-ex-top" data-a="rankSee" data-i="${Math.max(0, cur)}" style="--tc:${cur >= 0 ? tierColor(cur) : 'var(--muted)'}">${emblem(Math.max(0, cur), cur < 0 ? 'lg dim' : 'lg')}<div><span class="eyebrow">${T('Rank in this lift')}</span><b ${cur >= 0 ? `style="color:${tierInk(cur)}"` : ''}>${cur >= 0 ? tierName(cur) + (b.conf === 'rough' ? ' ≈' : '') : T('Not ranked yet')}</b>${cur >= 0 ? `<small class="rank-ex-mean">${tierMean(cur)}</small>` : ''}
+      <small>${o ? `${T('est. 1RM {w}', { w: fmtW(o.load, 1) })}${b.per ? ' ' + perText(b) : ''} · ${esc(rankNext(o))}` : T('Log a set to get a rank.')}</small></div>${icon('right', 'chev')}</button>
     <ol class="rank-ladder">${lad.map((v, i) => `<li class="${i === cur ? 'on' : ''}" style="--tc:${tierColor(i)}">${emblem(i, 'xs')}<span class="rl-n">${tierName(i)}</span><b dir="ltr">${i ? fmtW(v, 0) + '+' : '—'}</b></li>`).reverse().join('')}</ol>
-    <p class="muted small">${how}${b.per ? ' ' + T('Weights are {per}.', { per: perText(b) }) : ''}</p>
+    <p class="muted small">${how}${b.per ? ' ' + T('Weights are {per}.', { per: perText(b) }) : ''}</p>${rankProfile()}
     ${(src => `<p class="rv-src rank-src-line">${src.length ? `<span class="basis study">${icon('flask')}${T('Studies')}</span>${src.map(rankRef).join('<span class="dot"> · </span>')}` : `<span class="basis rule">${T('Rule of thumb')}</span>${T('a typical ratio to the {lift}', { lift })}`}</p>`)(rankSrcOf(b))}
     ${o ? `<div class="row-btns left"><button class="btn sm" data-a="rankShare" data-id="${id}">${icon('share')}${T('Share your rank')}</button></div>` : ''}
     ${machRank(b) ? `<div class="rank-adj"><p class="small">${T('Next to free weights, this machine reads:')}</p><div class="seg" role="group">${[[-1, TC('Light', 'machine')], [0, T('Typical')], [1, T('Heavy')]].map(([v, l]) => `<button class="${rankAdj(id) === v ? 'on' : ''}" data-a="rankAdj" data-v="${v}" aria-pressed="${rankAdj(id) === v}">${l}</button>`).join('')}</div>
@@ -6588,7 +6978,8 @@ function rankHint(w, x, i) {
     const set = b.per === 'total' ? (need <= bw ? T('bodyweight × {r}', { r }) : `+${fmtW(up(need - bw))} × ${r}`) : `${fmtW(up(need))} × ${r}`;
     next = T('{tier} at {set}', { tier: tierName(pl.tier + 1), set });
   }
-  return `<button class="rank-hint" data-a="exInfo" data-e="${i}" style="--tc:${tierColor(pl.tier)}">${emblem(pl.tier, 'xs')}<span class="rank-hint-t"><b>${tierName(pl.tier)}${b.conf === 'rough' ? ' ≈' : ''}</b>${next ? `<span>${T('next: {target}', { target: next })}${b.per && b.per !== 'total' ? ' ' + perText(b) : ''}</span>` : `<span>${T('The top rank')}</span>`}</span><span class="rank-bar" style="--tc:${tierColor(Math.min(8, pl.tier + 1))}"><i style="width:${Math.round(pl.frac * 100)}%"></i></span></button>`;
+  if (pl.tier < 8 && pl.frac > .75) { R3.near.add(pl.tier); r3Soon(); }
+  return `<button class="rank-hint" data-a="exInfo" data-e="${i}" style="--tc:${tierColor(pl.tier)};--tk:${tierInk(pl.tier)}">${emblem(pl.tier, 'xs')}<span class="rank-hint-t"><b>${tierName(pl.tier)}${b.conf === 'rough' ? ' ≈' : ''}</b>${next ? `<span>${T('next: {target}', { target: next })}${b.per && b.per !== 'total' ? ' ' + perText(b) : ''}</span>` : `<span>${T('The top rank')}</span>`}</span><span class="rank-bar" style="--tc:${tierColor(Math.min(8, pl.tier + 1))}"><i style="width:${Math.round(pl.frac * 100)}%"></i></span></button>`;
 }
 // a rank-up, full screen for a moment: the new emblem rising out of light, then the banner
 function rankTakeover(up, ex) {
@@ -6599,16 +6990,28 @@ function rankTakeover(up, ex) {
   // sparks that fly out from the emblem and drift up
   const sparks = Array.from({ length: 16 }, (_, i) => { const a = (i / 16) * Math.PI * 2 + Math.random() * 0.4, d = 90 + Math.random() * 90;
     return `<i style="--x:${Math.round(Math.cos(a) * d)}px; --y:${Math.round(Math.sin(a) * d * 0.8 - 40)}px; --d:${(0.45 + Math.random() * 0.5).toFixed(2)}s; --s:${(0.6 + Math.random() * 0.8).toFixed(2)}"></i>`; }).join('');
-  // the old rank breaks apart and the new one lands with a shockwave, a sweep of light and sparks
-  el.innerHTML = `<button class="rkfx" data-a="rankfxHide" aria-label="${esc(T('Rank up: {tier}!', { tier: tierName(up[1]) }))}"><span class="rkfx-rays"></span><span class="rkfx-rays r2"></span><span class="rkfx-glow"></span>
-    <span class="rkfx-stage"><span class="rkfx-old">${emblem(up[0])}</span><span class="rkfx-ring"></span><span class="rkfx-ring r2"></span><span class="rkfx-new"><span class="rank-e">${RK.emblem(up[1], 'fx' + (++embSeq), tierName(up[1]), false, true)}</span></span><span class="rkfx-sparks">${sparks}</span></span>
-    <b class="rkfx-kick">${T('Rank up')}</b><b class="rkfx-tier">${tierName(up[1])}</b><span class="rkfx-ex">${esc(ex.name)}</span>
-    <span class="rkfx-from">${emblem(up[0], 'xs')}<span>${tierName(up[0])}</span>${icon(RTL ? 'left' : 'right')}${emblem(up[1], 'xs')}<span>${tierName(up[1])}</span></span></button>`;
+  const say = `<b class="rkfx-kick">${T('Rank up')}</b><b class="rkfx-tier">${tierName(up[1])}</b><span class="rkfx-ex">${esc(ex.name)}</span>
+    <span class="rkfx-from">${emblem(up[0], 'xs')}<span>${tierName(up[0])}</span>${icon(RTL ? 'left' : 'right')}${emblem(up[1], 'xs')}<span>${tierName(up[1])}</span></span>`;
+  const label = esc(T('Rank up: {tier}!', { tier: tierName(up[1]) })), E = R3.E;
+  clearTimeout(rankfxTimer);
+  // both ranks are ready in 3D: the old one spins up until it bursts into the new one
+  if (E && r3Can() && !E.st.up && R3.have.has(up[0]) && R3.have.has(up[1])) {
+    el.innerHTML = `<button class="rkfx rkfx-live" data-a="rankfxHide" aria-label="${label}"><span class="r3" data-r3="${up[0]}"><span class="r3-stage"></span></span><span class="rkfx-say">${say}</span></button>`;
+    el.hidden = false;
+    el.classList.remove('in', 'out', 'up'); void el.offsetWidth; el.classList.add('in');
+    E.show(up[0], 1, true).then(() => { if (el.hidden || R3.E !== E) return; r3Scan(); E.rankUp(up[1]); });
+    rankfxTimer = setTimeout(rankfxHide, 4400);
+    return 4400;
+  }
+  // or with pictures: the old rank breaks apart and the new one lands with a shockwave and sparks
+  el.innerHTML = `<button class="rkfx" data-a="rankfxHide" aria-label="${label}"><span class="rkfx-rays"></span><span class="rkfx-rays r2"></span><span class="rkfx-glow"></span>
+    <span class="rkfx-stage"><span class="rkfx-old">${emblem(up[0], 'lg')}</span><span class="rkfx-ring"></span><span class="rkfx-ring r2"></span><span class="rkfx-new">${emblem(up[1], 'lg')}</span><span class="rkfx-sparks">${sparks}</span></span>
+    ${say}</button>`;
   el.hidden = false;
   el.classList.remove('in', 'out'); void el.offsetWidth; el.classList.add('in');
   setTimeout(() => { if (!el.hidden) confetti(innerWidth / 2, innerHeight * 0.38, { n: 200, colors: [...t.c, t.glow, '#FFFFFF'], power: 1.3 }); }, 520);
-  clearTimeout(rankfxTimer);
   rankfxTimer = setTimeout(rankfxHide, 2500);
+  return 2500;
 }
 let rankfxTimer = null;
 function rankfxHide() {
@@ -6616,7 +7019,7 @@ function rankfxHide() {
   clearTimeout(rankfxTimer);
   if (!el || el.hidden) return;
   el.classList.remove('in'); el.classList.add('out');
-  setTimeout(() => { if (el.classList.contains('out')) { el.hidden = true; el.classList.remove('out'); } }, 350);
+  setTimeout(() => { if (el.classList.contains('out')) { el.hidden = true; el.classList.remove('out', 'up'); if (R3.E && R3.at && el.contains(R3.at)) { if (R3.E.st.up) r3Drop(); el.innerHTML = ''; r3Scan(); } } }, 350);
 }
 // your rank in one exercise, as a card to share: the emblem, the rank, the lift and the set
 function cardRankOf(o) {
@@ -6667,7 +7070,7 @@ function rankSetup() {
         // each new bodyweight is kept with its day, so older workouts are ranked at the bodyweight you had then
         const bwKg = +trimNum(kg, 2), log = (state.body && state.body.log ? state.body.log : []).slice();
         if (!log.length || Math.abs(log[log.length - 1].bw - bwKg) > 0.05) log.push({ at: Date.now(), bw: bwKg });
-        state.body = { sex: p.sex, bw: bwKg, age: age == null ? null : Math.round(age), at: Date.now(), log: log.slice(-200) };
+        state.body = { ...(state.body || {}), sex: p.sex, bw: bwKg, age: age == null ? null : Math.round(age), at: Date.now(), log: log.slice(-200) };
         state.settings.ranks = true;
         save(); closeSheet(d); bodySprite(); render(); renderWorkout();
         toast(T('Ranks are on.'));
@@ -6691,6 +7094,7 @@ VIEWS.progress = function () {
   const archived = state.blocks.slice(0, -1).reverse();
   let h = `<header class="page-h"><div><p class="eyebrow">${TN(mine(state.workouts).length, '{n} session all time', '{n} sessions all time')}</p><h1>${T('Progress')}</h1></div></header>`;
   h += storyCard();
+  h += meCard();
   h += ranksSection();
   const block = `<section class="card block-card"><div class="block-top"><div><p class="eyebrow accent">${T('Current block')}</p><h2><button class="link-h" data-a="blockRename">${esc(blkName(b))}${icon('edit')}</button></h2>
       <p class="muted">${b.why ? `${esc(T(BLOCK_WHY.find(x => x[0] === b.why)[1]))}${b.load ? ` (${esc(loadName(b.load))})` : ''} · ` : ''}${b.start ? `${T('Since {date}', { date: esc(fmtDateY(b.start)) })} · ` : ''}${TN(ownBlock.length, '{n} session', '{n} sessions')} · ${T('{vol} lifted', { vol: fmtVol(sum(ownBlock, workoutVolume)) })}</p></div>
@@ -6741,6 +7145,210 @@ function storyCard() {
     <dl class="story-s"><div><dt>${TN(own.length, 'workout', 'workouts')}</dt><dd>${own.length}</dd></div><div><dt>${T('hours trained')}</dt><dd>${trimNum(hrs, hrs < 10 ? 1 : 0)}</dd></div><div><dt>${TN(recs, 'lift bettered', 'lifts bettered')}</dt><dd>${recs}</dd></div></dl>
     ${g ? `<button class="story-g" data-a="openEx" data-id="${g.id}">${icon('up')}<span>${T('Biggest climb: <b>{name}</b>', { name: esc(getEx(g.id).name) })}<small>${T('Est. 1RM')}</small></span><em dir="ltr">+${Math.round(g.g * 100)}%</em></button>` : ''}</section>`;
 }
+/* ----- your body in 3D: height, weight and body fat give him his build, the lifts you're strongest on make their muscles
+   bigger, and what still looks off is moved by hand, all of it or one muscle at a time ----- */
+const ME_FAT = { M: [[6, 0, 0], [10, .1, 0], [15, .36, 0], [20, .62, .08], [25, .86, .28], [30, 1, .55], [35, 1, .82], [42, 1, 1.05]] };
+const ME_LEAN = [[16.5, -1.15], [18, -.98], [19.5, -.76], [21, -.5], [22.5, -.24], [24, .06], [25.5, .4], [27, .75], [29, 1.1]];
+const along = (t, v, k = 1) => { let i = 1; while (i < t.length - 1 && v > t[i][0]) i++; const a = t[i - 1], b = t[i], f = Math.max(0, Math.min(1, (v - a[0]) / (b[0] - a[0]))); return a[k] + (b[k] - a[k]) * f; };
+// your numbers, with a guess for what you haven't given (guess: which ones): body fat from height, weight and age (Deurenberg)
+function meBody() {
+  const b = state.body || {}, p = state.profile || {}, sex = b.sex || (figSex() === 'female' ? 'F' : 'M'), ht = b.ht || (sex === 'F' ? 165 : 177), bw = b.bw || (sex === 'F' ? 64 : 78);
+  const bmi = bw / (ht / 100) ** 2, est = Math.max(sex === 'F' ? 16 : 9, Math.min(45, Math.round(1.2 * bmi + .23 * (b.age || 28) - (sex === 'M' ? 10.8 : 0) - 5.4)));
+  return { sex, ht, bw, bf: b.bf || est, adj: { all: 0, m: {}, ...(b.adj || {}) }, guess: { ht: !b.ht, bw: !b.bw, bf: !b.bf }, new: !b.ht && !b.bf && !p.none };
+}
+const meLean = d => { const lean = d.bw * (1 - d.bf / 100), h = d.ht / 100; return { lean, fat: d.bw - lean, ffmi: lean / (h * h) + 6.1 * (1.8 - h) }; };
+// how far each muscle's best lift is ahead of (or behind) your others, in ranks; and the exercise that says so
+function meStrong() {
+  if (!RK || !(state.body && state.body.bw > 0)) return {};
+  const rows = rankTable(), mr = muscleRanks(rows), ks = Object.keys(mr).filter(k => k !== 'fullbody'), o = {};
+  if (ks.length < 3) return {};
+  const mean = sum(ks, k => mr[k]) / ks.length;
+  for (const k of ks) { const top = rows.filter(r => getEx(r.id).m === k).sort((a, b) => b.now.score - a.now.score)[0]; o[k] = { d: mr[k] - mean, tier: Math.min(8, Math.floor(mr[k])), id: top && top.id }; }
+  return o;
+}
+// the shape he should have now
+function meShape() {
+  const d = meBody(), { ffmi } = meLean(d), st = meStrong(), base = along(ME_LEAN, ffmi) + d.adj.all * .09, size = {};
+  for (const k of Object.keys(MUSCLES)) size[k] = Math.max(-1.2, Math.min(1.35, base + (st[k] ? Math.max(-.42, Math.min(.42, st[k].d * .17)) : 0) + (d.adj.m[k] || 0) * .1));
+  // the woman's scale runs about 8 points higher for the same look
+  const bf = d.bf - (d.sex === 'F' ? 8 : 0);
+  return { fat: along(ME_FAT.M, bf), big: along(ME_FAT.M, bf, 2), thin: Math.max(0, Math.min(1, (19.6 - ffmi) / 3 - d.adj.all * .06)), size, far: 1.13 * 178 / d.ht };
+}
+// he eases from what he was to what he should be, a little every frame
+function meEase(now) {
+  const M = ui.me, E = B3.E;
+  if (!M || !E) return;
+  const t = M.to, c = M.at, k = now || !motionOn() ? 1 : .14;
+  let far = 0;
+  for (const n of ['fat', 'big', 'thin', 'far']) { const v = t[n] - c[n]; far = Math.max(far, Math.abs(v)); c[n] += v * k; }
+  for (const n in t.size) { const v = t.size[n] - (c.size[n] || 0); far = Math.max(far, Math.abs(v)); c.size[n] = (c.size[n] || 0) + v * k; }
+  if (far < .002 && !now) return;
+  E.shape(c); E.st.td = c.far * (M.k || 1); if (now) E.st.d = E.st.td;
+}
+function meShow() {
+  const E = B3.E, st = E.st, M = ui.me || (ui.me = { sel: '', pose: 'stand', at: null });
+  M.to = meShape();
+  // the first time he starts as the plain figure and turns into you
+  const first = !M.at;
+  if (first) M.at = { fat: 0, big: 0, thin: 0, size: {}, far: M.to.far };
+  E.motion(M.pose); E.mo.rate = 1; if (!motionOn()) E.scrub(1);
+  // in the page the poses' names are under his feet, so he stands a little higher and smaller
+  M.k = B3.at && B3.at.dataset.ex === 'sheet' ? 1.12 : 1; const mid = M.k > 1 ? .84 : .925;
+  st.fit = ''; st.auto = 1; st.idle = 9; st.vy = 0; st.tx = st.ttx = 0; st.z = st.tz = mid; st.tp = st.pitch = 0; st.d = st.td = M.to.far * M.k; st.hm = [M.to.far * M.k, mid, 0];
+  if (first) { st.yaw = st.ty = -.42; st.vy = 0; }
+  meEase(!first || !motionOn()); if (first) E.shape(M.at); meLight();
+  st.skip = true; for (let i = 0; i < 30; i++) E.step(1 / 30); st.skip = false; st.pump = st.pv = 0;
+}
+const meLight = () => { const M = ui.me, c = b3Cols().hit; if (B3.E && M) B3.E.light(M.sel ? { [M.sel]: [c, 1] } : { neck: [c, .01] }); };
+function meTap(hit) {
+  const h = B3.at, g = hit && MUSCLES[hit.group] ? hit.group : '';
+  if (h && !h.closest('.sheet')) { meSheet(); return; }
+  mePick(g && g !== ui.me.sel ? g : '');
+}
+function mePick(g) {
+  const M = ui.me, def = sheets.find(d => d.me);
+  if (!M || !def) return;
+  M.sel = g; haptic(); meLight();
+  if (g && B3.E) B3.E.flex(.6);
+  const box = $('.me-one', def.el); if (box) { box.innerHTML = meOne(); if (g) box.scrollIntoView({ block: 'nearest', behavior: motionOn() ? 'smooth' : 'auto' }); }
+}
+// what a body fat number looks like, so a guess can be checked against the mirror
+function meLook(d) {
+  const v = d.bf - (d.sex === 'F' ? 8 : 0);
+  return v < 7 ? T('Competition lean: every muscle and vein shows. Hard to hold for long.') : v < 11 ? T('Very lean: clear abs without flexing, veins on the arms.') : v < 15 ? T('Lean: abs show, sharper when you flex.') : v < 20 ? T('Fit: a hint of abs in good light.')
+    : v < 25 ? T('Average: a soft waist, little definition.') : v < 32 ? T('Higher: a round waist, muscles covered.') : T('High: a full belly and soft arms and chest.');
+}
+const htText = cm => isLb() ? `${Math.floor(Math.round(cm / 2.54) / 12)}′${Math.round(cm / 2.54) % 12}″` : `${Math.round(cm)}`;
+const htRead = t => { const m = isLb() && String(t).match(/(\d+)\D+(\d+)/), n = parseNum(t); return m ? (+m[1] * 12 + +m[2]) * 2.54 : n == null ? null : isLb() ? (n < 9 ? n * 30.48 : n * 2.54) : n; };
+const meRange = (k, lo, hi, v, step, name) => `<input type="range" class="b3-scrub me-r" data-me="${k}" min="${lo}" max="${hi}" step="${step}" value="${v}" style="--p:${(v - lo) / (hi - lo) * 100}%" aria-label="${esc(name)}">`;
+function meRow(k, name, val, unit, range, note = '') {
+  return `<div class="me-row" data-row="${k}"><div class="me-top"><label for="me-${k}">${name}</label><span class="me-val"><input id="me-${k}" data-men="${k}" type="text" inputmode="${k === 'ht' && isLb() ? 'text' : 'decimal'}" value="${val}" autocomplete="off" aria-label="${esc(name)}"><small>${unit}</small></span></div>${range}${note}</div>`;
+}
+// the muscle you touched: how strong it is, and bigger or smaller by hand
+function meOne() {
+  const M = ui.me || {}, d = meBody(), g = M.sel;
+  if (!g) return `<p class="me-hint">${T('Drag to turn him. Tap a muscle to change just that one.')}</p>`;
+  const s = meStrong()[g], v = d.adj.m[g] || 0;
+  const why = s && s.id ? T('{rank} from {name}', { rank: `<b>${esc(tierName(s.tier))}</b>`, name: esc(getEx(s.id).name) }) : s ? T('{rank} as a helper in your lifts', { rank: `<b>${esc(tierName(s.tier))}</b>` }) : T('No lift for it yet, so it follows the rest of you.');
+  return `<div class="me-sel"><div class="me-top"><b class="me-name">${esc(MUSCLES[g])}</b><button class="chip" data-a="meNone">${icon('x')}${T('Done with it')}</button></div><p class="muted small">${why}</p>
+    <div class="me-pm"><span>${T('Smaller')}</span>${meRange('one', -10, 10, v, 1, T('{name}: smaller or bigger', { name: MUSCLES[g] }))}<span>${T('Bigger')}</span></div></div>`;
+}
+function meFacts() {
+  const d = meBody(), L = meLean(d), st = meStrong(), by = Object.entries(st).filter(([, o]) => o.id).sort((a, b) => b[1].d - a[1].d), up = by.filter(([, o]) => o.d > .45).slice(0, 2), low = by.filter(([, o]) => o.d < -.6).slice(-1);
+  const nm = a => a.map(([k]) => `<b>${esc(MUSCLES[k])}</b>`).join(', ');
+  return `<dl class="me-facts"><div><dt>${T('Lean mass')}</dt><dd>${esc(signed(fmtW(L.lean, 0)))}</dd></div><div><dt>${T('Fat')}</dt><dd>${esc(signed(fmtW(L.fat, 0)))}</dd></div><div><dt>${T('Muscle for height')}</dt><dd>${trimNum(L.ffmi, 1)}</dd></div></dl>
+    <p class="muted small">${T('Muscle for height is your fat-free mass index (FFMI). In one well-known study, lifters who didn’t use steroids topped out at about 25.')}</p>
+    ${up.length ? `<p class="me-lead">${icon('up')}<span>${T('Ahead in your lifts: {names}. He has more muscle there.', { names: nm(up) })}${low.length ? ' ' + T('Behind: {names}.', { names: nm(low) }) : ''}</span></p>` : `<p class="muted small">${T('As you log more lifts, the muscles you’re strongest in grow on him.')}</p>`}`;
+}
+const ME_POSES = [['stand', () => T('Relaxed')], ...['fdb', 'lat', 'mm', 'abs', 'bdb'].map(k => [k, FIN_POSE[k][5]])];
+const meStill = () => { const L = figLook(), src = darkNow() ? 'dark' : 'light', c = { id: 'me', hot: [L.hit, L.hit], bodyRamp: L.base || (src === 'dark' ? [[0, '#050507'], [BD_MID.dark, '#686B75'], [1, '#D2D5DC']] : [[0, '#000000'], [1, '#FFFFFF']]) }; return cardBody(c, 'front', {}, 0, 0, 150, BD_BOX, src); };
+// every change is kept at once; a new weight joins your weight history when the page closes
+function meSet(k, v) {
+  const d = meBody(), b = state.body = { sex: d.sex, bw: d.bw, age: null, at: Date.now(), log: [], ...(state.body || {}) };
+  if (k === 'one' || k === 'all') { const a = { all: d.adj.all, m: { ...d.adj.m } }; if (k === 'all') a.all = v; else if (v) a.m[ui.me.sel] = v; else delete a.m[ui.me.sel]; if (a.all || Object.keys(a.m).length) b.adj = a; else delete b.adj; }
+  else { b[k] = v; if (!b.ht) b.ht = d.ht; }
+  if (ui.me) ui.me.to = meShape();
+  save();
+}
+function meSheet() {
+  const lim = { bw: [40, 180], ht: [140, 210], bf: [4, 50] }, was = state.body && state.body.bw;
+  const val = (k, d) => k === 'bw' ? trimNum(isLb() ? d.bw * KG_LB : d.bw, 1) : k === 'ht' ? htText(d.ht) : trimNum(d[k], 1);
+  const sync = (def, k, from) => {
+    const d = meBody(), n = $(`[data-men="${k}"]`, def.el), r = $(`[data-me="${k}"]`, def.el);
+    if (n && n !== from) n.value = val(k, d);
+    if (r && r !== from) { r.value = d[k]; r.style.setProperty('--p', (d[k] - r.min) / (r.max - r.min) * 100 + '%'); }
+    $('.me-look', def.el).textContent = meLook(d); $('.me-calc', def.el).innerHTML = meFacts();
+    const g = $('.me-guess', def.el); if (g && !d.guess.bf) g.remove();
+  };
+  ui.me = Object.assign({ pose: 'stand', at: null }, ui.me, { sel: '' });
+  const def = openSheet({
+    cls: 'me-sheet', full: true, me: true, label: T('Your body'),
+    render: () => {
+      const d = meBody(), live = b3Can();
+      return `${sheetHead(T('Your body'), `<button class="btn sm primary" data-a="sheetClose">${T('Done')}</button>`, '<span></span>')}
+      <div class="me-stage" ${live ? 'data-b3="me" data-ex="sheet"' : ''}><div class="b3-stage">${meStill()}</div>${live ? `<div class="me-poses chips">${ME_POSES.map(([k, n]) => `<button class="chip${ui.me.pose === k ? ' on' : ''}" data-a="mePose" data-v="${k}" aria-pressed="${ui.me.pose === k}">${n()}</button>`).join('')}</div>` : ''}</div>
+      <div class="sheet-body pad me-body">
+        ${live ? `<div class="me-one">${meOne()}</div>` : `<p class="muted small">${figSex() === 'female' ? T('The 3D body is a man’s for now, so your figure stays a picture. The numbers below are worked out for you.') : T('The live 3D body is off on this phone. The numbers below still work.')}</p>`}
+        <section class="me-card">
+          ${meRow('bf', T('Body fat'), val('bf', d), '%', meRange('bf', ...lim.bf, d.bf, 1, T('Body fat')), `<p class="me-look" role="status">${meLook(d)}</p>${d.guess.bf ? `<p class="me-guess muted small">${T('This one is only a guess from your height and weight. Slide it to what you see.')}</p>` : ''}
+            <div class="me-warn">${icon('info')}<div><b>${T('Most people guess too low.')}</b> ${T('Go by the look above, not by the number you’d like: a guess in the mirror can be well off.')}<button class="btn sm" data-a="meTape">${T('Measure it with a tape')}</button></div></div>`)}
+          ${meRow('bw', T('Weight'), val('bw', d), U(), meRange('bw', ...lim.bw, d.bw, .5, T('Weight')))}
+          ${meRow('ht', T('Height'), val('ht', d), isLb() ? '' : T('cm'), meRange('ht', ...lim.ht, d.ht, 1, T('Height')))}
+          ${live ? `<div class="me-row"><div class="me-top"><span>${T('All muscles')}</span><button class="chip" data-a="meReset"${d.adj.all || Object.keys(d.adj.m).length ? '' : ' hidden'}>${icon('undo')}${T('Back to the estimate')}</button></div>
+            <div class="me-pm"><span>${T('Smaller')}</span>${meRange('all', -10, 10, d.adj.all, 1, T('All muscles: smaller or bigger'))}<span>${T('Bigger')}</span></div></div>` : ''}
+        </section>
+        <section class="me-card me-calc">${meFacts()}</section>
+        <p class="muted small">${T('A picture to have fun with, worked out from your numbers and lifts. It isn’t a scan or a medical measurement. Everything stays on this phone (and in your backups).')}</p>
+      </div>`;
+    },
+    actions: {
+      mePose: b => { const M = ui.me; M.pose = b.dataset.v; for (const x of $$('[data-a="mePose"]', def.el)) { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); } if (B3.E && B3.at && B3.at.dataset.b3 === 'me') { const st = B3.E.st; B3.E.motion(M.pose); if (!motionOn()) B3.E.scrub(1); st.ty = (M.pose === 'bdb' ? Math.PI : 0) + Math.round((st.yaw - (M.pose === 'bdb' ? Math.PI : 0)) / (Math.PI * 2)) * Math.PI * 2; } haptic(); },
+      meNone: () => mePick(''),
+      meReset: () => { const old = state.body && state.body.adj; if (state.body) delete state.body.adj; ui.me.to = meShape(); save(); const at = $('.sheet-body', def.el).scrollTop; $('.me-one', def.el).innerHTML = meOne(); const r = $('[data-me="all"]', def.el); r.value = 0; r.style.setProperty('--p', '50%'); $('[data-a="meReset"]', def.el).hidden = true; $('.sheet-body', def.el).scrollTop = at; toast(T('Back to the estimate.'), { label: T('Undo'), fn: () => { if (state.body && old) { state.body.adj = old; ui.me.to = meShape(); save(); if (def.el.isConnected) refreshSheet(def), b3Scan(); } } }); },
+      meTape: () => meTape(() => { sync(def, 'bf'); })
+    },
+    onClose: () => {
+      const b = state.body;
+      if (b && (!b.log.length || Math.abs(b.log[b.log.length - 1].bw - b.bw) > .05)) { b.log = b.log.concat({ at: Date.now(), bw: b.bw }).slice(-200); save(); }
+      if (ui.me) { ui.me.sel = ''; ui.me.pose = 'stand'; }
+      if (b && was !== b.bw) renderWorkout();
+      if (ui.tab === 'progress') render();
+    }
+  });
+  def.el.addEventListener('input', e => {
+    const r = e.target, k = r.dataset && r.dataset.me;
+    if (k) {
+      meSet(k, +r.value); r.style.setProperty('--p', (r.value - r.min) / (r.max - r.min) * 100 + '%');
+      if (lim[k]) sync(def, k, r); else { const a = state.body.adj, x = $('[data-a="meReset"]', def.el); if (x) x.hidden = !a; if ('vibrate' in navigator && +r.value === 0) haptic(); }
+    }
+  });
+  def.el.addEventListener('change', e => {
+    const n = e.target, k = n.dataset && n.dataset.men;
+    if (!k) return;
+    let v = k === 'ht' ? htRead(n.value) : parseNum(n.value);
+    if (k === 'bw' && v != null && isLb()) v /= KG_LB;
+    const hard = { bw: [30, 250], ht: [120, 230], bf: [3, 60] }[k];
+    if (v == null || !(v >= hard[0] && v <= hard[1])) { toast(T('That number doesn’t look right.')); n.value = val(k, meBody()); return; }
+    meSet(k, +trimNum(v, k === 'ht' ? 0 : 1)); sync(def, k);
+  });
+  // a finger on a slider moves the slider, never the page's back swipe or the sheet
+  b3Scan();
+  return def;
+}
+// body fat from a tape measure: the US Navy's method (neck, waist and height; hips too for women), good to about 3 or 4 points
+const navyFat = (sex, ht, neck, waist, hip) => sex === 'F' ? 495 / (1.29579 - .35004 * Math.log10(waist + hip - neck) + .221 * Math.log10(ht)) - 450 : 495 / (1.0324 - .19077 * Math.log10(waist - neck) + .15456 * Math.log10(ht)) - 450;
+function meTape(done) {
+  const d = meBody(), lb = isLb(), u = lb ? T('in') : T('cm'), cm = v => v == null ? null : lb ? v * 2.54 : v;
+  const f = (k, name, how) => `<label class="field"><span class="field-l">${name} <small class="muted">${how}</small></span><input type="text" inputmode="decimal" data-f="${k}" placeholder="${u}" autocomplete="off"></label>`;
+  let got = null;
+  const def = openSheet({
+    cls: 'me-tape', label: T('Measure body fat'), focus: '[data-f="neck"]',
+    render: () => `${sheetHead(T('Measure body fat'))}<div class="sheet-body pad">
+      <p>${T('Stand relaxed and don’t pull your stomach in. Keep the tape level and snug, not tight.')}</p>
+      ${f('neck', T('Neck ({unit})', { unit: u }), T('just below the Adam’s apple'))}
+      ${f('waist', T('Waist ({unit})', { unit: u }), d.sex === 'F' ? T('at its narrowest') : T('level with your navel'))}
+      ${d.sex === 'F' ? f('hip', T('Hips ({unit})', { unit: u }), T('at their widest')) : ''}
+      <p class="me-out" role="status">${T('Height: {v}. Change it on the page before if it’s off.', { v: `${htText(d.ht)}${lb ? '' : ' ' + T('cm')}` })}</p>
+      <div class="row-btns"><button class="btn primary" data-a="use" disabled>${T('Use it')}</button></div>
+      <p class="muted small">${T('This is the US Navy’s tape method. It’s usually within 3 or 4 points of a lab test, much better than a mirror.')}</p></div>`,
+    actions: { use: () => { if (got == null) return; meSet('bf', got); closeSheet(def); done(); toast(T('Body fat set to {n}%.', { n: got })); } }
+  });
+  def.el.addEventListener('input', () => {
+    const g = k => { const e = $(`[data-f="${k}"]`, def.el); return e ? cm(parseNum(e.value)) : 0; }, n = g('neck'), w = g('waist'), h = g('hip'), out = $('.me-out', def.el), b = $('[data-a="use"]', def.el);
+    got = null;
+    if (n >= 20 && w > n + 10 && w < 250 && (d.sex !== 'F' || h > 50)) { const v = navyFat(d.sex, d.ht, n, w, h); if (v > 2 && v < 60) got = Math.round(v); }
+    out.innerHTML = got == null ? T('Fill in the measurements to see it.') : T('About {n}%, give or take 3 or 4.', { n: `<b>${got}</b>` }); b.disabled = got == null;
+  });
+}
+// in Progress: him in your build, turning; a tap opens the page to change it
+function meCard() {
+  const d = meBody(), set = !!(state.body && (state.body.ht || state.body.bf)), live = b3Can() && set;
+  const line = [signed(val1(d.bw)), isLb() ? signed(htText(d.ht)) : RTL ? `\u2067${htText(d.ht)} ${T('cm')}\u2069` : `${htText(d.ht)} ${T('cm')}`, `${T('{n}% body fat', { n: (d.guess.bf ? '~' : '') + trimNum(d.bf, 1) })}`].join(' · ');
+  return `<section class="card me-in"><div class="me-t"><p class="eyebrow accent">${T('Your body')}</p>${set ? `<h2>${T('Built from your numbers')}</h2><p class="muted">${esc(line)}</p>` : `<h2>${T('See yourself in 3D')}</h2><p class="muted">${T('Height, weight and body fat shape him. The lifts you’re strong on make those muscles bigger.')}</p>`}
+    <button class="btn primary" data-a="meOpen">${set ? T('Change it') : T('Build my body')}</button></div>
+    <div class="me-mini" ${live ? 'data-b3="me" data-ex="card"' : ''}><div class="b3-stage">${meStill()}</div></div></section>`;
+}
+const val1 = kg => fmtW(kg, 1);
 // how your workouts have felt: the last ones as faces, and what they add up to
 function feelCard() {
   const own = mine(state.workouts).filter(w => w.feel);
@@ -6835,7 +7443,7 @@ function blockGains(b) {
 function blockShow(prev, nb, undo) {
   const [f, t] = blockRange(prev), ws = mine(workoutsIn(f, t)), gains = blockGains(prev).slice(0, 3);
   const weeks = ws.length ? Math.max(1, Math.round((ws[ws.length - 1].start - ws[0].start) / (7 * DAY)) + 1) : 0;
-  const recs = sum(ws, w => (w.prs || []).length);
+  const recs = sum(ws, w => (w.prs || []).length), F = finSet(muscleSets(ws));
   const def = openSheet({
     cls: 'finish block-show', label: T('{name} starts now', { name: blkName(nb) }),
     render: () => `<div class="fin" data-mood="done">
@@ -6849,7 +7457,7 @@ function blockShow(prev, nb, undo) {
           ${gains.length ? `<p class="bs-h">${T('Biggest gains')}</p><ul class="bs-gains">${gains.map(g => `<li><span>${esc(getEx(g.id).name)}</span><small dir="ltr">${esc(fmtMetric('e1rm', g.first, 'wr'))} → <b>${esc(fmtMetric('e1rm', g.best, 'wr'))}</b></small><em dir="ltr">+${Math.round(g.g * 100)}%</em></li>`).join('')}</ul><p class="muted small">${T('Est. 1RM, first session to best.')}</p>` : ''}
         </section>` : ''}
         <section class="fin-hero bs-new">
-          <div class="fin-medal" aria-hidden="true"><span class="fin-rays"></span>${finRibbon()}${finLaurel()}<svg class="fin-ring" viewBox="0 0 120 120"><circle cx="60" cy="60" r="54" pathLength="100"/><circle class="arc" cx="60" cy="60" r="54" pathLength="100"/></svg><span class="fin-face">${finCoin()}${icon('reset')}</span></div>
+          ${finStage('block-' + nb.id)}
           <h1 class="fin-title">${T('{name} starts now', { name: esc(blkName(nb)) }).split(' ').map((wd, i) => `<span class="w" style="--i:${i}">${wd}</span>`).join(' ')}</h1>
           <p class="fin-sub">${nb.why ? esc(T(BLOCK_WHY.find(w => w[0] === nb.why)[1])) + ' · ' : ''}${esc(fmtDate(nb.start))}</p>
           <ul class="bs-next">
@@ -6862,12 +7470,12 @@ function blockShow(prev, nb, undo) {
       <footer class="fin-foot"><button class="btn" data-a="undo">${icon('undo')}${T('Undo')}</button><button class="btn primary" data-a="sheetClose">${T('Let’s go')}</button></footer>
     </div>`,
     actions: { undo: (b, d) => { d.undone = true; undo(); closeSheet(d); toast(T('{name} is back.', { name: blkName(prev) })); } },
-    onClose: d => { if (!d.undone) toast(T('{name} started. Earlier progress is saved.', { name: blkName(nb) }), { label: T('Undo'), fn: () => { undo(); toast(T('{name} is back.', { name: blkName(prev) })); } }); }
+    onClose: d => { if (ui.fin === F) ui.fin = null; if (!d.undone) toast(T('{name} started. Earlier progress is saved.', { name: blkName(nb) }), { label: T('Undo'), fn: () => { undo(); toast(T('{name} is back.', { name: blkName(prev) })); } }); }
   });
   setTimeout(() => {
     if (!def.el.isConnected) return;
-    const m = $('.bs-new .fin-medal', def.el).getBoundingClientRect();
-    confetti(m.left + m.width / 2, m.top + m.height / 2, { n: 90, colors: fxColors('party'), power: 0.9 });
+    const m = $('.bs-new .fin-stage', def.el).getBoundingClientRect();
+    confetti(m.left + m.width / 2, m.top + m.height * 0.45, { n: 90, colors: fxColors('party'), power: 0.9 });
     haptic();
   }, calm() ? 0 : 700);
   return def;
@@ -6898,7 +7506,7 @@ VIEWS.settings = function () {
   <div class="card list-card guide-row">
     ${row(T('Your name'), myName() ? esc(myName()) : T('So the app can say hello. It stays on this device.'), `<button class="btn sm" data-a="setName">${myName() ? T('Change') : T('Add')}</button>`)}
     ${row(T('Guide'), T('A plan that fits you, a tour of the app, the words you’ll see and tips as you go.'), `<button class="btn sm" data-a="openGuide">${icon('info')}${T('Open')}</button>`)}
-    ${row(T('What’s new'), T('What changed in the last few updates.'), `<button class="btn sm" data-a="openNews">v${APP_VERSION}</button>`)}
+    ${row(T('What’s new'), T('What changed in the last few updates.'), `<button class="btn sm" data-a="openNews">${verName(APP_VERSION)}</button>`)}
     ${RK ? row(T('Lift ranks'), rankOn() ? T('{standards}, {bw}{age}. Wood to Olympian for each lift, from your bodyweight.', { standards: state.body.sex === 'F' ? T('Women’s standards') : T('Men’s standards'), bw: fmtW(state.body.bw, 1), age: state.body.age ? T(', age {n}', { n: state.body.age }) : '' }) : T('Wood to Olympian for each lift, from your bodyweight. Off: no ranks anywhere.'), rankOn() ? `<div class="btn-pair"><button class="btn sm" data-a="rankSetup">${T('Edit')}</button>${toggle(true, 'rankToggle')}</div>` : toggle(false, 'rankToggle')) : ''}
   </div>
   <h2 class="section-h" id="set-logging">${T('Logging')}</h2><div class="card list-card">
@@ -6929,6 +7537,7 @@ VIEWS.settings = function () {
     ${row(T('Body in pictures'), T('The build of the body in the muscle pictures, the end-of-workout cards and your ranks.'), seg('setFigure', figSex(), [['male', T('Man')], ['female', T('Woman')]]))}
     ${row(T('Colours'), s.style === 'y2k' ? T('Every colour of the Y2K style: frame, neons, background, cards, text, set types and more, with a preview before you save.') : T('Every colour: accent, background, cards, text, greys, set types and more, with ready-made looks and a preview before you save.'), `<button class="btn sm" data-a="openColors"><span class="cdots">${(s.style === 'y2k' ? ['frame', 'accent', 'hot', 'bg'] : ['accent', 'good', 'gold', 'bg']).map(k => `<i style="background:${colorOf(k)}"></i>`).join('')}</span>${T('Change')}</button>`)}
     ${row(T('Movement animations'), `${T('Exercise pictures and the “How it works” diagrams move through a rep. Off shows the start and finish side by side.')}${reduceMotion.matches ? ' ' + T('Reduce Motion is on in your device settings, so they stay still.') : ''}`, seg('setMotion', s.motion === false ? 'off' : 'on', [['on', T('On')], ['off', T('Off')]]))}
+    ${b3Has && b3Gpu() ? row(T('Live 3D'), T('The body in an exercise’s details and in your workout is live: turn it, slow it down. It’s about 6 MB, fetched once. Off uses still pictures and saves battery.'), seg('setLive', s.live3d === false ? 'off' : 'on', [['on', T('On')], ['off', T('Off')]])) : ''}
   </div>
   <h2 class="section-h" id="set-data">${T('Your data')}</h2><div class="card list-card">
     ${row(T('Back up'), esc(backupText()) + ' ' + T('Saves everything, photos included, to a file in Files or iCloud Drive.'), `<div class="btn-pair"><button class="btn sm" data-a="exportFile">${icon('download')}${T('Save file')}</button><button class="btn sm ghost" data-a="exportCopy">${icon('copy')}${T('Copy')}</button></div>`)}
@@ -6943,13 +7552,19 @@ VIEWS.settings = function () {
     <p class="muted small">${T('Your workouts are stored on this device only, and nobody else can see them: sharing the link shares the app, not your data. Browsers can clear storage for websites you haven’t opened in a while, and the Home Screen app is protected from that. Back up now and then anyway.')}</p>
   </div>
   <p class="muted small center">Lifting Sanity 1.3 · ${TN(LIB.length, '{n} exercise', '{n} exercises', { n: LIB.length.toLocaleString(LOC) })} · ${storageOK ? T('saving to this device') : T('storage blocked')}</p>
-  <p class="muted small center credits">${T('Illustrations: {repdb} and {everkinetic} (Greg Priday, CC BY-SA 4.0)', { repdb: `<a href="https://repdb.co" target="_blank" rel="noopener">${T('Exercise data by RepDB (repdb.co)')}</a>`, everkinetic: '<a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a>' })} · ${T('Instructions: {dataset} (MIT)', { dataset: '<a href="https://github.com/hasaneyldrm/exercises-dataset" target="_blank" rel="noopener">exercises-dataset</a>' })} · ${T('Body drawings: {lib} (MIT)', { lib: '<a href="https://github.com/crmapache/js-rich-body-highlighter" target="_blank" rel="noopener">js-rich-body-highlighter</a>' })}</p>
+  <p class="muted small center credits">${T('Illustrations: {repdb} and {everkinetic} (Greg Priday, CC BY-SA 4.0)', { repdb: `<a href="https://repdb.co" target="_blank" rel="noopener">${T('Exercise data by RepDB (repdb.co)')}</a>`, everkinetic: '<a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a>' })} · ${T('Instructions: {dataset} (MIT)', { dataset: '<a href="https://github.com/hasaneyldrm/exercises-dataset" target="_blank" rel="noopener">exercises-dataset</a>' })} · ${T('Body drawings: {lib} (MIT)', { lib: '<a href="https://github.com/crmapache/js-rich-body-highlighter" target="_blank" rel="noopener">js-rich-body-highlighter</a>' })} · ${T('3D body: made from {za} and {bp} (CC BY-SA) and {mh} (CC0); shared under CC BY-SA 4.0', { za: '<a href="https://www.z-anatomy.com" target="_blank" rel="noopener">Z-Anatomy</a>', bp: '<a href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noopener">BodyParts3D</a>', mh: '<a href="https://github.com/makehumancommunity/makehuman" target="_blank" rel="noopener">MakeHuman</a>' })}</p>
   <p class="muted small center fit-info" id="fitInfo" lang="en" dir="ltr">${(screenGap(), fitLine())}</p>`;
 };
 /* ----- What's new: a short note once after each update (not on a first launch), and again from Settings ----- */
 // kept on the device, not in your data, so a restored backup doesn't bring old notes back
 const NEWS_KEY = 'liftingsanity:seen-version';
 const CHANGELOG = [
+  { v: 70, items: [
+    ['body', 'Every exercise, in 3D', 'A 3D body now shows 56 movements, with the muscles they train lit up. Open an exercise and turn him, slow the rep down or drag through it. Lists, workouts and share cards use the same body.'],
+    ['trophy', 'New ranks', 'Nine 3D ranks, from an acorn to Zeus’s bolt. Spin them, tap for a move and hold for the big one. Your overall rank and the rank of each lift are now clearly apart.'],
+    ['chart', 'Your body, in Progress', 'Height, weight and body fat shape a body like yours, and the muscles you’re strongest in are bigger on it. Every slider is saved as you move it, and a tape measure beats a guess in the mirror.'],
+    ['flame', 'A finish worth lifting for', 'The end of a workout is a stage now: the lights come up, the muscles you trained glow, and records and milestones bring out the golden barbell. Tap for the next pose.'],
+  ] },
   { v: 58, items: [
     ['dumbbell', 'Your week on a barbell', 'Every workout slides a plate onto each side of the bar at the top of Train. Outlines show what’s left of your week’s goal, and the collars go on when you reach it.'],
     ['flame', 'It knows how you’re doing', 'Train greets you with a line from your own training: a lift that’s climbing, a record to build on, a rest day, a welcome after a break. Add your name in Settings if you like; it stays on this device.'],
@@ -7070,7 +7685,7 @@ function newsSheet(all) {
     label: T('What’s new'),
     render: () => `${sheetHead(T('What’s new'))}
       <div class="sheet-body pad">${list.map((c, i) => `<section class="news-v">
-        <p class="news-vh"><span>${i === 0 && c.v === APP_VERSION ? T('In this update') : T('Earlier')}</span><i>v${c.v}</i></p>
+        <p class="news-vh"><span>${i === 0 && c.v === APP_VERSION ? T('In this update') : T('Earlier')}</span><i>${verName(c.v)}</i></p>
         ${c.items.map(([ic, h, txt]) => `<div class="news-item"><span class="news-ic">${icon(ic)}</span><div><b>${T(h)}</b><p>${T(txt)}</p></div></div>`).join('')}</section>`).join('')}
         <button class="btn primary wide news-ok" data-a="sheetClose">${T('Got it')}</button></div>`
   });
@@ -7530,6 +8145,8 @@ const ACT = {
   // progress
   blockReset: () => blockResetSheet(),
   hlMuscle: b => hlMuscle(b),
+  b3Play: () => b3Play(), b3Slow: b => b3Slow(b),
+  setLive: b => { state.settings.live3d = b.dataset.v === 'on'; if (state.settings.live3d) { try { localStorage.removeItem(B3_TRY); localStorage.removeItem(B3_SLOW); } catch (e) { /* no storage */ } if (B3.st === 'fail') B3.st = ''; if (R3.st === 'fail') R3.st = ''; } save(); b3Drop(); r3Drop(); render(); renderWorkout(); },
   shareWeek: async () => {
     const text = ['LIFTING-SANITY', '$ cat weekly_stats.log', ...weekLines().map(l => '> ' + l)].join('\n');
     try { if (navigator.share && !inFrame) { await navigator.share({ text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -7568,16 +8185,18 @@ const ACT = {
     else if (sciOf(id).profile !== 'custom') { const a = sciOf(id); p.profile = a && a.curve ? [0, 6, 12, 18, 24].map(k => Math.round(Math.max(0.05, a.curve[k]) * 100) / 100) : PROF_START.slice(); }
     save(); refreshAll();
   },
-  setMotion: b => { state.settings.motion = b.dataset.v === 'on'; save(); mvStopAll(); render(); renderWorkout(); },
+  setMotion: b => { state.settings.motion = b.dataset.v === 'on'; save(); mvStopAll(); b3Drop(); render(); renderWorkout(); },
   openColors: () => colorsSheet(),
   openNews: () => newsSheet(true),
   rankSetup: () => rankSetup(),
   rankAll: () => ranksSheet(),
+  rankSee: b => ranksSheet(+b.dataset.i),
   rankPromoOff: () => { state.flags.rankPromoOff = 1; save(); render(); },
+  meOpen: () => meSheet(),
   rankToggle: () => { if (rankOn()) { state.settings.ranks = false; save(); render(); } else if (state.body && state.body.bw > 0) { state.settings.ranks = true; save(); render(); } else rankSetup(); },
   setName: () => inputSheet({ title: T('Your name'), label: T('What should the app call you?'), value: myName(), placeholder: T('Your first name'), onOk: v => { const n = String(v || '').trim().slice(0, 24); if (n) state.settings.name = n; else delete state.settings.name; save(); render(); } }),
   setStyle: b => { state.settings.style = b.dataset.v; applyTheme(); save(); render(); renderWorkout(); },
-  setFigure: b => { state.settings.figure = b.dataset.v; bodySprite(); save(); render(); renderWorkout(); },
+  setFigure: b => { state.settings.figure = b.dataset.v; bodySprite(); b3Drop(); save(); render(); renderWorkout(); },
   tgl: b => { const k = b.dataset.k; state.settings[k] = !state.settings[k]; save(); render(); if (k === 'wake') wake(state.settings.wake); },
   testSound: () => { unlockAudio(); const s = state.settings.sound; state.settings.sound = true; beep(); state.settings.sound = s; },
   exportFile: () => exportFile(),
@@ -7635,13 +8254,14 @@ document.addEventListener('scroll', () => {
 // an illustration that can't load (offline and never seen) falls back to the muscle map
 document.addEventListener('error', ev => {
   const img = ev.target;
-  if (!(img instanceof HTMLImageElement) || !img.dataset.art) return;
-  const exId = img.dataset.art, box = img.closest('.thumb, .exd-art, .exc-hero');
+  if (!(img instanceof HTMLImageElement)) return;
+  if (img.dataset.drawing) { artFailed.add('d:' + img.dataset.drawing); const f = img.closest('figure'); if (f) f.remove(); return; }
+  if (!img.dataset.art) return;
+  const exId = img.dataset.art, box = img.closest('.thumb, .mv-pic, .exc-hero');
   artFailed.add(exId);
   if (!box) return;
-  if (box.classList.contains('exc-hero')) { box.className = 'exc-hero maps'; box.removeAttribute('data-mv'); box.innerHTML = heroMaps(getEx(exId)); }
-  else if (box.classList.contains('thumb')) box.outerHTML = mapThumb(exId, [...box.classList].filter(c => !['thumb', 'art', 'moving'].includes(c)).join(' '));
-  else box.remove();
+  if (box.classList.contains('exc-hero')) { box.classList.replace('art', 'maps'); const n = box.querySelector('.hero-note'), p = box.querySelector('.hero-pic'); if (n) n.remove(); if (p) p.outerHTML = heroMaps(getEx(exId)); }
+  else { box.remove(); const f = b3Can() ? null : $('.exd-mv'); if (f) f.remove(); }
 }, true);
 // keep the pictures for your current split on the device, so they show at the gym without signal
 function warmArt() {
@@ -7911,7 +8531,7 @@ function fitLine() {
   const lvh = probe('height:100lvh')[0], svh = probe('height:100svh')[0], dvh = probe('height:100dvh')[0], [, st, sb] = probe('height:0;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)');
   const vv = window.visualViewport ? Math.round(visualViewport.height) : '–';
   const how = navigator.standalone === true ? 'standalone' : matchMedia('(display-mode: standalone)').matches ? 'display-mode' : 'browser';
-  return `v${APP_VERSION} · screen ${fitInfo.screen} · page ${fitInfo.page} · fixed ${fitInfo.box} · lvh ${lvh} · svh ${svh} · dvh ${dvh} · vv ${vv} · safe ${st}/${sb} · ${fitInfo.app ? 'Home Screen app' : 'browser'} (${how})${fitInfo.gap ? ` · filled ${fitInfo.gap}` : ' · nothing filled'}`;
+  return `${verName(APP_VERSION)} · screen ${fitInfo.screen} · page ${fitInfo.page} · fixed ${fitInfo.box} · lvh ${lvh} · svh ${svh} · dvh ${dvh} · vv ${vv} · safe ${st}/${sb} · ${fitInfo.app ? 'Home Screen app' : 'browser'} (${how})${fitInfo.gap ? ` · filled ${fitInfo.gap}` : ' · nothing filled'}`;
 }
 const fitSoon = (ms = 600) => { clearTimeout(fitT); fitT = setTimeout(fitScreen, ms); };
 document.addEventListener('focusout', () => fitSoon());

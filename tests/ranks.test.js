@@ -50,7 +50,7 @@ const ex = (id, exId, sets) => ({ id, exId, rest: 90, uni: false, ss: null, note
 
   // Progress: your rank, start to now, your lifts
   await t.tab('progress');
-  const card = await p.evaluate(() => { const c = document.querySelector('.rank-card'); return c && { tier: c.querySelector('.rank-top-t b').textContent, maps: c.querySelectorAll('.rank-body svg').length, rows: [...c.querySelectorAll('.rank-row b')].map(b => b.textContent), emb: c.querySelectorAll('.rank-emb').length }; });
+  const card = await p.evaluate(() => { const c = document.querySelector('.rank-card'); return c && { tier: c.querySelector('.r3-name b').textContent, maps: c.querySelectorAll('.rank-body svg').length, rows: [...c.querySelectorAll('.rank-row b')].map(b => b.textContent), emb: c.querySelectorAll('.rank-e').length }; });
   r.ok(card && card.maps === 4 && card.emb >= 3 && card.rows.includes('Barbell Bench Press'), 'Progress shows your rank, your muscles from start to now, and your lifts', card);
   const rows = await t.ev(`rankTable().map(o => [o.id, RK.TIERS[o.now.tier].id, RK.TIERS[o.was.tier].id, Math.round(o.load)])`);
   const bench = rows.find(x => x[0] === 'barbell-bench-press');
@@ -77,7 +77,7 @@ const ex = (id, exId, sets) => ({ id, exId, rest: 90, uni: false, ss: null, note
   await t.ev(`exerciseSheet('lever-seated-fly')`); await p.waitForTimeout(600);
   const before = await t.ev(`rankTable().find(o => o.id === 'lever-seated-fly').lad[3]`);
   const machHow = await t.text('#sheets .sheet-wrap.in .rank-ex');
-  r.ok(/From what lifters log: 487,945 lifts of this exercise on Strength Level/.test(machHow) && /about 8\d% of the bench press standard/.test(machHow) && /machines differ/.test(machHow) && await p.evaluate(() => !!document.querySelector('.rank-adj')), 'a machine fly’s rank says it comes from lifters’ logs (how many, and what share of the bench that makes it), and asks how the machine reads', machHow.slice(0, 400));
+  r.ok(/Based on self-reported exercise data \(487,945 lifts on Strength Level\)/.test(machHow) && /about 8\d% of the bench press standard/.test(machHow) && /estimated benchmark, not a direct comparison/.test(machHow) && await p.evaluate(() => !!document.querySelector('.rank-adj')), 'a machine fly’s rank says it comes from lifters’ logs (how many, and what share of the bench that makes it), and asks how the machine reads', machHow.slice(0, 400));
   const machSrc = await srcLine();
   r.ok(machSrc && machSrc.links.includes('https://doi.org/10.1519/14433.1') && machSrc.links.includes('https://doi.org/10.1186/s13102-023-00713-4'), 'and names the studies on why machine numbers differ from free weights', machSrc);
   await t.inSheet('[data-a="rankAdj"][data-v="1"]', 400);
@@ -85,16 +85,15 @@ const ex = (id, exId, sets) => ({ id, exId, rest: 90, uni: false, ss: null, note
   r.ok(Math.abs(after / before - 1.25) < 1e-6 && (await t.state()).exPrefs['lever-seated-fly'].rankAdj === 1, '“Heavy” raises its standards by a quarter, and is kept', { before, after });
   await t.ev('closeAllSheets()'); await p.waitForTimeout(400);
   await t.click('[data-a="rankAll"]', 600);
-  r.ok(await p.evaluate(() => { const s = document.querySelector('#sheets .sheet-wrap.in.rank-sheet'); return s && s.querySelectorAll('.rank-tiers > button').length === 9 && /OpenPowerlifting/.test(s.textContent) && /From lifters’ logs: machines/.test(s.textContent); }), 'All your ranks: the nine ranks, your lifts by how sure they are, and how ranks work (with the data’s source)');
-  // each rank stands for something: tap one and it says what (a second tap puts it away)
-  const tapHint = await t.text('#sheets .sheet-wrap.in .rank-mean');
-  await t.inSheet('.rank-tiers [data-i="1"]', 300);
-  const mean1 = await t.text('#sheets .sheet-wrap.in .rank-mean');
-  await t.inSheet('.rank-tiers [data-i="8"]', 300);
-  const mean8 = await t.text('#sheets .sheet-wrap.in .rank-mean');
-  await t.inSheet('.rank-tiers [data-i="8"]', 300);
-  const syms = await t.ev('RK.TIERS.map(t => t.sym).join()');
-  r.ok(/Tap a rank/.test(tapHint) && /Bronze · Anvil: strength being forged/.test(mean1) && /Olympian · Temple of Olympus: among the gods, top 1% of competitors/.test(mean8) && /Tap a rank/.test(await t.text('#sheets .sheet-wrap.in .rank-mean')) && syms === 'Seedling,Anvil,Barbell,Flame,Summit,Diamond,Trophy,Atlas,Temple of Olympus', 'each rank has a symbol that stands for something: tap one and it says what', { tapHint, mean1, mean8, syms });
+  r.ok(await p.evaluate(() => { const s = document.querySelector('#sheets .sheet-wrap.in.rank-sheet'); return s && s.querySelectorAll('.r3-shelf > button').length === 9 && /OpenPowerlifting/.test(s.textContent) && /From lifters’ logs: machines/.test(s.textContent); }), 'All your ranks: the nine ranks, your lifts by how sure they are, and how ranks work (with the data’s source)');
+  // the nine on a shelf: tap one, or the arrows, and it says what it means and where it is from you
+  const seen = () => p.evaluate(() => { const h = document.querySelector('#sheets .sheet-wrap.in .r3'); return { top: h.querySelector('.r3-top').textContent, name: h.querySelector('.r3-name b').textContent, mean: h.querySelector('.r3-name span').textContent, pic: h.querySelector('.r3-still').getAttribute('src'), on: [...document.querySelectorAll('#sheets .sheet-wrap.in .r3-shelf button')].findIndex(b => b.getAttribute('aria-pressed') === 'true') }; });
+  const first = await seen();
+  await t.inSheet('.r3-shelf [data-i="8"]', 300); const top = await seen();
+  await t.inSheet('.r3-go.prev', 300); const prev = await seen();
+  await t.inSheet('.r3-shelf [data-i="0"]', 300); const low = await seen();
+  r.ok(first.top === 'Your overall rank' && top.name === 'Olympian' && top.mean === 'Among the gods' && /Still ahead of you: rank 9 of 9/.test(top.top) && top.on === 8 && /rank\/8\.webp/.test(top.pic) && prev.name === 'Titan' && low.name === 'Wood' && low.mean === 'Where every oak begins' && /Behind you: rank 1 of 9/.test(low.top), 'each rank stands for something: pick one and it says what, and whether it’s ahead of you or behind', { first, top, prev, low });
+  r.ok(await p.evaluate(() => document.querySelector('#sheets .sheet-wrap.in .r3-go.prev').disabled && !document.querySelector('#sheets .sheet-wrap.in .r3-go.next').disabled), 'the arrows stop at the first and the last');
   const sources = await p.evaluate(() => { const s = document.querySelector('#sheets .sheet-wrap.in.rank-sheet .rank-src'); return s && { groups: [...s.querySelectorAll('summary span')].map(x => x.textContent), items: s.querySelectorAll('li').length, notes: [...s.querySelectorAll('li')].every(li => li.querySelector('.rs-t').textContent && li.querySelector('.rs-n').textContent), links: [...s.querySelectorAll('li a')].map(a => a.getAttribute('href')), open: s.querySelectorAll('details[open]').length }; });
   r.ok(sources && sources.groups.join('|') === 'Where the standards come from|Your bodyweight|Age|Women and men|Your estimated 1RM|Other exercises|Machines' && sources.items >= 35 && sources.notes && sources.links.length >= 28 && sources.links.every(u => /^https:\/\//.test(u)) && !sources.open, 'and its sources: 35+ studies and datasets in seven folded topics, each with its title, what it found and a link where there is one', sources && { ...sources, links: sources.links.length });
   await t.ev('closeAllSheets()'); await p.waitForTimeout(400);
@@ -110,7 +109,7 @@ const ex = (id, exId, sets) => ({ id, exId, rest: 90, uni: false, ss: null, note
   r.ok(take && /Rank up/.test(take) && /Platinum/.test(take) && /Barbell Bench Press/.test(take) && /Gold/.test(take), 'beating your rank fills the screen for a moment: the new emblem, “Platinum”, the lift, from Gold', take);
   r.ok(/Platinum/.test(await t.text('#workout .exc[data-e="0"] .rank-hint')), 'and the card’s rank moves up with it');
   await p.waitForTimeout(3000);
-  const banner = await p.evaluate(() => { const b = document.querySelector('#prfx:not([hidden]) .prfx-card'); return b && { rank: b.classList.contains('prfx-rank'), text: b.textContent, emb: !!b.querySelector('.rank-emb') }; });
+  const banner = await p.evaluate(() => { const b = document.querySelector('#prfx:not([hidden]) .prfx-card'); return b && { rank: b.classList.contains('prfx-rank'), text: b.textContent, emb: !!b.querySelector('.rank-e') }; });
   r.ok(banner && banner.rank && banner.emb && /Rank up: Platinum!/.test(banner.text) && /from Gold/.test(banner.text) && await p.evaluate(() => document.querySelector('#rankfx').hidden), 'then it gives way to the banner: “Rank up: Platinum!”, from Gold, with the new emblem', banner);
   await t.ev('prHide()'); await p.waitForTimeout(400);
   await t.ev(`woGo(1)`); await p.waitForTimeout(400);
@@ -132,7 +131,7 @@ const ex = (id, exId, sets) => ({ id, exId, rest: 90, uni: false, ss: null, note
   r.ok(await p.evaluate(() => document.querySelectorAll('#sheets .sheet-wrap.in .rank-up-row').length >= 2), 'All your ranks lists them');
   await t.ev('closeAllSheets()'); await p.waitForTimeout(400);
   await t.tab('library'); await p.fill('#view input[type="search"]', 'barbell bench press'); await p.waitForTimeout(500);
-  r.ok(await p.evaluate(() => { const row = [...document.querySelectorAll('#view .ex-row')].find(b => b.querySelector('b').textContent === 'Barbell Bench Press'); return !!(row && row.querySelector('.ex-rank .rank-emb[aria-label="Platinum"]')); }), 'the exercise list shows your rank in each exercise you’ve done');
+  r.ok(await p.evaluate(() => { const row = [...document.querySelectorAll('#view .ex-row')].find(b => b.querySelector('b').textContent === 'Barbell Bench Press'); return !!(row && row.querySelector('.rank-e.ex-rank img[alt="Platinum"]')); }), 'the exercise list shows your rank in each exercise you’ve done');
   await t.ev('closeAllSheets()'); await p.waitForTimeout(500);
 
   // kept in backups; nonsense details are dropped

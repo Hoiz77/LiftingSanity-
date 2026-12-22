@@ -1,5 +1,5 @@
 // celebrations: a set that beats a record (the gold banner with what it beat, the trophy count in the header, confetti),
-// and the end of a workout (the medal, the cards, sharing a card as a picture, the note), from History too; milestones;
+// and the end of a workout (the stage, the cards, sharing a card as a picture, the note), from History too; milestones;
 // quiet when a workout is edited or with Reduce Motion
 const fs = require('fs'), os = require('os'), path = require('path');
 const { open, report } = require('./lib');
@@ -67,25 +67,23 @@ const pngSize = f => { const b = fs.readFileSync(f); return [b.readUInt32BE(16),
   const waitFor = async (fn, ms = 4000) => { for (let i = 0; i < ms / 100; i++) { const v = await fn(); if (v) return v; await p.waitForTimeout(100); } return null; };
   const gone = await waitFor(async () => await banner() === null);
   r.ok(/New PRs?!/i.test(upBefore || '') && gone, 'a record banner still showing when Finish is tapped goes away for the celebration', upBefore);
-  // the medal starts in the middle of the screen (its offset from its place up top), with its light ready to go off as it lands
-  const stage = await waitFor(() => p.evaluate(() => { const w = document.querySelector('.sheet-wrap.finish.in'), m = w && w.querySelector('.fin-medal');
-    return m && { stage: m.getAnimations().some(a => a.animationName === 'medalStage'), my: parseFloat(m.style.getPropertyValue('--my')), h: innerHeight, beams: w.querySelectorAll('.fin-beams i').length, waves: w.querySelectorAll('.fin-wave').length, streaks: w.querySelectorAll('.fin-streaks i').length, words: [...w.querySelectorAll('.fin-title .w')].map(e => e.textContent) }; }));
-  r.ok(stage && stage.stage && stage.my > stage.h * 0.15 && stage.beams === 2 && stage.waves === 2 && stage.streaks > 10 && stage.words.join(' ') === 'New records!', 'a workout just finished: the medal lands big in the middle, with spotlights, rings and streaks of light, and the title comes in word by word', stage);
+  // the stage: the body with what this workout trained lit, lights, and a flash, a ring, sparks and cameras ready to go off
+  const stage = await waitFor(() => p.evaluate(() => { const w = document.querySelector('.sheet-wrap.finish.in'), m = w && w.querySelector('.fin-stage');
+    return m && { bodies: m.querySelectorAll('.b3-stage svg').length, lit: m.querySelectorAll('.b3-stage svg clipPath path').length, beams: w.querySelectorAll('.fin-beams i').length, wave: !!m.querySelector('.fin-wave'), flash: !!m.querySelector('.fin-flash'), snaps: m.querySelectorAll('.fin-snaps i').length, sparks: m.querySelectorAll('.fin-sparks i').length, words: [...w.querySelectorAll('.fin-title .w')].map(e => e.textContent) }; }));
+  r.ok(stage && stage.bodies === 2 && stage.lit >= 4 && stage.beams === 2 && stage.wave && stage.flash && stage.snaps > 5 && stage.sparks > 10 && stage.words.join(' ') === 'New records!', 'a workout just finished: the stage, the muscles it trained lit front and back, spotlights and sparks, and the title word by word', stage);
   let landed = 0;
   for (let i = 0; i < 30 && landed <= 100; i++) { await p.waitForTimeout(100); landed = await t.ev('fxBits.length'); }
   const fin = await p.evaluate(() => {
     const w = document.querySelector('.sheet-wrap.finish.in');
-    return w && { title: w.querySelector('.fin-title').textContent, sub: w.querySelector('.fin-sub').textContent, cards: [...w.querySelectorAll('.fin-card')].map(c => c.querySelector('svg').getAttribute('aria-label')), dots: w.querySelectorAll('.fin-dots button').length, medal: !!w.querySelector('.fin-face') };
+    return w && { title: w.querySelector('.fin-title').textContent, sub: w.querySelector('.fin-sub').textContent, cards: [...w.querySelectorAll('.fin-card')].map(c => c.querySelector('svg').getAttribute('aria-label')), dots: w.querySelectorAll('.fin-dots button').length, hit: w.querySelector('.fin').classList.contains('hit') };
   });
-  r.ok(fin && fin.title === 'New records!' && fin.sub === 'Your workout number 4 · Upper A' && fin.medal, 'Finish opens the full-screen celebration: a medal, “New records!” and the workout’s number', fin);
+  r.ok(fin && fin.title === 'New records!' && fin.sub === 'Your workout number 4 · Upper A' && fin.hit, 'Finish opens the full-screen celebration: the lights come up, “New records!” and the workout’s number', fin);
   const CARDS = ['The workout', 'New records', 'The exercises', 'Muscles worked', 'Getting stronger', 'Week streak', 'Against last time'];
   r.ok(fin && JSON.stringify(fin.cards) === JSON.stringify(CARDS) && fin.dots === 7, 'the cards: the workout, its records, the exercises, the muscles worked, getting stronger, the week streak and against last time, with a dot for each', fin && fin.cards);
-  r.ok(landed > 100, 'it opens with confetti as the medal lands', landed);
+  r.ok(landed > 100, 'with confetti as the lights hit', landed);
   let fw = 0;
   for (let i = 0; i < 40 && !fw; i++) { await p.waitForTimeout(100); fw = await t.ev(`fxBits.filter(b => b.k).length`); }
-  const home = await waitFor(() => p.evaluate(() => { const md = document.querySelector('.fin-medal'); if (md.getAnimations().some(a => a.animationName === 'medalStage' && a.playState === 'running')) return null;
-    const m = md.getBoundingClientRect(), t = document.querySelector('.fin-title').getBoundingClientRect(); return { medal: Math.round(m.bottom), title: Math.round(t.top) }; }));
-  r.ok(fw > 0 && home && home.medal <= home.title + 2, 'then fireworks, and the medal has risen to its place above the title', { fw, home });
+  r.ok(fw > 0, 'then fireworks', fw);
   await p.waitForTimeout(1700);
   const cardText = i => p.evaluate(i => document.querySelectorAll('.fin-card')[i].textContent.replace(/\s+/g, ' ').trim(), typeof i === 'number' ? i : CARDS.indexOf(i));
   const vol = 82.5 * 8 * 3 + 62.5 * 10 * 3, prevVol = 80 * 8 * 3 + 60 * 10 * 3;
@@ -104,7 +102,7 @@ const pngSize = f => { const b = fs.readFileSync(f); return [b.readUInt32BE(16),
   r.ok(/2 EXERCISES/.test(ce) && /Barbell Bench Press/.test(ce) && /3 sets · 82\.5 × 8/.test(ce) && /Seated Cable Row/.test(ce) && tiles.trophies === 2, 'the exercises card: each exercise with its sets and best set, a trophy on the ones with records', { ce, tiles });
   r.ok(tiles.standIns === 2 && !tiles.pics.some(u => /^https:/.test(u)), 'a picture that can’t load (no internet here) shows the body with that exercise’s muscles instead', tiles);
   const cm = await cardText('Muscles worked'), cg = await cardText('Getting stronger');
-  r.ok(/MUSCLES WORKED/.test(cm) && /muscle groups/.test(cm) && /fewer sets/.test(cm) && /Chest/.test(cm) && await p.evaluate(() => { const c = [...document.querySelectorAll('.fin-card')][3]; return c.querySelectorAll('svg.bd').length === 2 && c.querySelectorAll('svg.bd mask path').length >= 2 && [...c.querySelectorAll('svg.bd image')].every(i => /art\/body\/male-(front|back)-dark\.webp$/.test(i.getAttribute('href'))); }), 'the muscles card: the body front and back, with the muscles worked and how many sets', cm);
+  r.ok(/MUSCLES WORKED/.test(cm) && /muscle groups/.test(cm) && /fewer sets/.test(cm) && /Chest/.test(cm) && await p.evaluate(() => { const c = [...document.querySelectorAll('.fin-card')][3]; return c.querySelectorAll('svg.bd').length === 2 && c.querySelectorAll('svg.bd clipPath path').length >= 2 && [...c.querySelectorAll('svg.bd image')].every(i => /art\/body\/man-(front|back)-(dark|lit)\.webp$/.test(i.getAttribute('href'))); }), 'the muscles card: the body front and back, with the muscles worked and how many sets', cm);
   r.ok(/GETTING STRONGER/.test(cg) && /Barbell Bench Press/.test(cg) && /\+3\.2 kg since/.test(cg) && /Seated Cable Row/.test(cg), 'getting stronger: a chart of each lift’s best set over the last sessions, with the gain', cg);
   await p.evaluate(() => document.querySelector('.fin-ms').scrollIntoView({ block: 'center' })); await p.waitForTimeout(500);
   const more = await p.evaluate(() => ({ prs: [...document.querySelectorAll('.fin-prs li')].map(l => l.innerText.replace(/\s+/g, ' ')), bars: document.querySelectorAll('.fin-ms div').length, go: document.querySelectorAll('.fin-prs.go, .fin-ms.go').length }));

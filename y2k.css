@@ -192,12 +192,9 @@
 [data-style="y2k"] .nav-bar { height: 4px; background: var(--track); }
 [data-style="y2k"] .nav-bar i { background: repeating-linear-gradient(90deg, var(--cyan) 0 3px, transparent 3px 4px); }
 [data-style="y2k"] .exc-name { font: 900 calc(20px * var(--fs, 1))/1.15 var(--display); text-transform: uppercase; letter-spacing: .02em; }
-/* duotone blue pictures, with a callout box */
-[data-style="y2k"] :is(.thumb.art, .exc-hero.art, .exd-art, .strip) { background: linear-gradient(180deg, color-mix(in srgb, var(--cobalt) 86%, #fff), var(--cobalt) 60%, color-mix(in srgb, var(--cobalt) 78%, #000)) !important; }
-[data-style="y2k"] :is(.thumb.art, .exc-hero.art, .exd-art, .strip) img { filter: grayscale(1) contrast(1.35) brightness(1.2); mix-blend-mode: multiply; }
-[data-style="y2k"] :is(.thumb.art.ek, .exc-hero.ek, .exd-art.ek) img { filter: invert(1) grayscale(1) contrast(1.4); mix-blend-mode: screen; }
-[data-style="y2k"] .thumb:not(.art), [data-style="y2k"] .strip .thumb:not(.art):not(.photo) { background: radial-gradient(120% 100% at 50% 30%, color-mix(in srgb, var(--track) 70%, var(--cobalt)), var(--track) 70%); }
-[data-style="y2k"] .exc-hero.maps, [data-style="y2k"] .exd-map { background: radial-gradient(90% 110% at 50% 25%, color-mix(in srgb, var(--track) 70%, var(--cobalt)), var(--track) 70%); }
+/* the body stands in a navy screen, its red and blue turned to the two neons, with a callout box */
+[data-style="y2k"] { --stage: radial-gradient(90% 100% at 50% 30%, color-mix(in srgb, var(--track) 45%, var(--cobalt)), var(--track) 78%); --stage-ink: var(--cyan); --stage-note: var(--well); }
+[data-style="y2k"] :is(.hero-pic, .mv-pic) img { filter: hue-rotate(-45deg) saturate(1.25); }
 [data-style="y2k"] .exc-hero::after { content: attr(data-callout); position: absolute; left: 10px; top: 12px; padding: 3px 7px; border: 1px solid var(--cyan); background: rgba(2, 4, 20, .85); color: var(--cyan); font: 400 calc(15px * var(--fs, 1))/1 var(--lcd); letter-spacing: .04em; box-shadow: 18px 14px 0 -17px var(--cyan); }
 [data-style="y2k"] .exc-hero .hero-tag, [data-style="y2k"] .exc-hero .hero-note { background: var(--well); color: var(--cyan); border: 1px solid var(--cyan); font: 400 calc(15px * var(--fs, 1)) var(--lcd); }
 
@@ -279,10 +276,11 @@
 @media (prefers-reduced-motion: reduce) {
   [data-style="y2k"] h1, [data-style="y2k"] #hud .hud-log span { animation: none; }
 }
-[data-style="y2k"] .exc-hero.noted::after { display: none; }
-[data-style="y2k"] .exd-art figcaption { background: linear-gradient(rgba(2, 4, 20, 0), rgba(2, 4, 20, .88) 45%); color: var(--cyan); font: 400 calc(14px * var(--fs, 1)) var(--lcd); }
-[data-style="y2k"] .exd-art figcaption a { color: var(--cyan); }
-[data-style="y2k"] .exd-step i { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+[data-style="y2k"] .exc-hero:has(.hero-note)::after { display: none; }
+[data-style="y2k"] :is(.exd-mv, .exd-map, .b3-slow, .b3-load, .b3-say) { border-radius: 0; }
+[data-style="y2k"] .exd-mv { background: var(--well); border: 1px solid var(--line-2); }
+[data-style="y2k"] :is(.exd-mv figcaption b, .b3-slow, .b3-load, .exd-sides span) { font: 400 calc(12px * var(--fs, 1)) var(--pixel); text-transform: uppercase; }
+[data-style="y2k"] :is(.b3-load, .b3-say) { border: 1px solid var(--cyan); color: var(--cyan); }
 [data-style="y2k"] .prof-opt { background: var(--well); border: 1px solid var(--line); color: var(--cyan); font: 400 calc(10px * var(--fs, 1))/1.3 var(--pixel); letter-spacing: .04em; text-transform: uppercase; }
 [data-style="y2k"] .prof-opt.on { border-color: var(--magenta); color: var(--magenta); background: color-mix(in srgb, var(--magenta) 10%, var(--well)); box-shadow: 0 0 8px color-mix(in srgb, var(--magenta) 45%, transparent); }
 [data-style="y2k"] .prof-h { border-color: var(--magenta); background: var(--well); box-shadow: 0 0 8px var(--magenta); }
@@ -315,12 +313,10 @@
 }
 [data-style="y2k"] .fin[data-mood="pr"], [data-style="y2k"] .fin[data-mood="milestone"] { --fin-c: var(--magenta); --fin-c2: var(--cyan); }
 [data-style="y2k"] .fin-glow, [data-style="y2k"] .fin[data-mood] .fin-glow { background: radial-gradient(42% 40% at 32% 45%, color-mix(in srgb, var(--cobalt) 60%, transparent), transparent 70%), radial-gradient(38% 36% at 72% 35%, color-mix(in srgb, var(--magenta) 35%, transparent), transparent 70%), radial-gradient(34% 30% at 52% 72%, color-mix(in srgb, var(--cyan) 20%, transparent), transparent 70%); }
-[data-style="y2k"] .fin-rays, [data-style="y2k"] .fin[data-mood] .fin-rays { background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--cyan) 20%, transparent) 0deg 4deg, transparent 4deg 18deg); }
-[data-style="y2k"] .fin-face, [data-style="y2k"] .fin[data-mood] .fin-face { border-radius: 0; background: var(--chrome); color: #05060F; border: 2px solid; border-color: #fff #3a4370 #3a4370 #fff; box-shadow: 0 0 22px var(--fin-c); }
-[data-style="y2k"] .fin-face b { color: #05060F; font-family: var(--lcd); font-size: calc(40px * var(--fs, 1)); }
 [data-style="y2k"] .fin-title { font-family: var(--display); text-transform: uppercase; letter-spacing: .04em; text-shadow: none; }
 [data-style="y2k"] .fin-sub { font-family: var(--ui); }
 [data-style="y2k"] .fin-wave { border-radius: 0; }
+[data-style="y2k"] .fin-stage .b3-say { background: #05060F; color: var(--cyan); }
 [data-style="y2k"] .rank-src details, [data-style="y2k"] .rank-src summary small { border-radius: 0; }
 [data-style="y2k"] .rank-src details { border: 1px solid var(--line); }
 [data-style="y2k"] .rank-src summary { font-family: var(--pixel); font-size: calc(12px * var(--fs, 1)); text-transform: uppercase; letter-spacing: .04em; }
@@ -348,4 +344,13 @@
 [data-style="y2k"] .mchip .dot { border-radius: 0; }
 [data-style="y2k"] .mchip small { font-family: var(--pixel); }
 [data-style="y2k"] :is(.ord-row, .ord-main, .ord-grip) { border-radius: 0; }
-[data-style="y2k"] :is(.fin-coin, .fin-laurel, .fin-ribbon) { display: none; }
+/* “GOOD AFTERNOON” in wide pixel letters still fits a small phone */
+[data-style="y2k"] .hello h1 { font-size: calc(28px * var(--fs, 1)); }
+/* the buttons at the end of a workout sit under the status line, not behind it */
+[data-style="y2k"] .fin-top { padding-top: calc(30px + env(safe-area-inset-top, 0px)); }
+/* the 3D rank's stage */
+[data-style="y2k"] .r3-stage, [data-style="y2k"] .r3-top, [data-style="y2k"] .r3-moves button, [data-style="y2k"] .rank-prof { border-radius: 0; }
+[data-style="y2k"] .r3-stage { border: 1px solid var(--line); }
+[data-style="y2k"] #rankfx .r3-stage, [data-style="y2k"] .rkfx-live .r3-stage { border: 0; }
+[data-style="y2k"] .r3-top, [data-style="y2k"] .r3-moves button, [data-style="y2k"] .rank-prof { font-family: var(--pixel); font-size: calc(12px * var(--fs, 1)); text-transform: uppercase; }
+

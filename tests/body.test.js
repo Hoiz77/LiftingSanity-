@@ -1,6 +1,6 @@
 // the body in the muscle pictures: every muscle the app knows has an outline on both builds, front or back; pictures
 // paint the worked muscles with soft edges; a man's or a woman's build (picked for you by women's rank standards);
-// Y2K tints the body; the big pictures zoom to what's worked; cards carry the body inside them; the rank emblems
+// Y2K tints the body; the big pictures zoom to what's worked; cards carry the body inside them; the rank pictures
 // and the rank-up screen
 const { open, report } = require('./lib');
 (async () => {
@@ -15,30 +15,30 @@ const { open, report } = require('./lib');
     const miss = [];
     for (const sex of ['male', 'female']) for (const k of keys) if (!BD[sex].front[k] && !BD[sex].back[k]) miss.push(sex + ':' + k);
     const both = v => ['male', 'female'].every(s => !!BD[s][v[0]][v[1]]);
-    return { n: keys.size, miss, erectors: both(['back', 'lowerback']), soleusFront: both(['front', 'calves']), calvesBack: both(['back', 'calves']), abductorsFront: both(['front', 'abductors']), adductorsBack: both(['back', 'adductors']), outerThigh: both(['back', 'quads']), size: [BD.w, BD.h] };
+    return { n: keys.size, miss, erectors: both(['back', 'lowerback']), soleusFront: both(['front', 'calves']), calvesBack: both(['back', 'calves']), abductorsFront: both(['front', 'abductors']), adductorsFront: both(['front', 'adductors']), outerThigh: both(['back', 'quads']), size: [BD.w, BD.h] };
   })()`);
   r.ok(data.n >= 20 && !data.miss.length, `every muscle the exercises use (${data.n}) has an outline on both builds`, data.miss);
-  r.ok(data.erectors && data.soleusFront && data.calvesBack && data.abductorsFront && data.adductorsBack && data.outerThigh, 'including the erectors, the soleus from the front, the outer hip and thigh, and the adductors from behind', data);
+  r.ok(data.erectors && data.soleusFront && data.calvesBack && data.abductorsFront && data.adductorsFront && data.outerThigh, 'including the erectors, the soleus from the front, the outer hip and thigh, and the adductors', data);
 
   // the shared drawing: the light render in Clean, with its filters
-  const sp = await p.evaluate(() => { const s = document.querySelector('#bd-sprite'); return s && { front: s.querySelector('#bd-front').getAttribute('href'), back: s.querySelector('#bd-back').getAttribute('href'), soft: !!s.querySelector('#bd-soft'), hit: !!s.querySelector('#bd-hit'), outlines: s.querySelectorAll('path[id^="bm-"]').length }; });
-  r.ok(sp && sp.front === 'art/body/male-front-light.webp' && sp.back === 'art/body/male-back-light.webp' && sp.soft && sp.hit && sp.outlines > 25, 'the body is drawn once and shared: the shaded render, every outline and the colour filters', sp);
-  const img = await p.evaluate(() => Promise.all(['male-front-light', 'female-back-dark'].map(n => new Promise(res => { const i = new Image(); i.onload = () => res(i.naturalWidth + '×' + i.naturalHeight); i.onerror = () => res('failed'); i.src = `art/body/${n}.webp`; }))));
+  const sp = await p.evaluate(() => { const s = document.querySelector('#bd-sprite'); return s && { front: s.querySelector('#bd-front').getAttribute('href'), back: s.querySelector('#bd-back').getAttribute('href'), lit: s.querySelector('#bl-front').getAttribute('href'), halo: !!s.querySelector('#bd-halo'), hit: !!s.querySelector('#bd-hit'), outlines: s.querySelectorAll('path[id^="bm-"]').length }; });
+  r.ok(sp && sp.front === 'art/body/man-front-light.webp' && sp.back === 'art/body/man-back-light.webp' && sp.lit === 'art/body/man-front-lit.webp' && sp.halo && sp.hit && sp.outlines > 25, 'the body is drawn once and shared: the shaded render, every outline and the colour filters', sp);
+  const img = await p.evaluate(() => Promise.all(['man-front-light', 'man-back-lit', 'female-back-dark'].map(n => new Promise(res => { const i = new Image(); i.onload = () => res(i.naturalWidth + '×' + i.naturalHeight); i.onerror = () => res('failed'); i.src = `art/body/${n}.webp`; }))));
   r.ok(img.every(v => v === '513×986'), 'the body pictures load', img);
 
-  // an exercise with no picture: its thumbnail paints the main muscle, with soft edges (a blurred mask, not a hard cut)
+  // an exercise's thumbnail: the body with the main muscle lit, melting out at its edge (an outline with the soft light render in it)
   await t.tab('library'); await p.fill('#libQ', 'larsen press'); await p.waitForTimeout(400);
-  const th = await p.evaluate(() => { const s = document.querySelector('#libList .ex-row .thumb svg'); if (!s) return null; const ms = [...s.querySelectorAll('[mask]')].map(g => document.querySelector(g.getAttribute('mask').slice(4, -1))); return { masks: ms.length, found: ms.every(Boolean), clips: s.querySelectorAll('clipPath').length, soft: ms.every(m => m && m.querySelector('g[filter="url(#bd-soft)"]')), chest: ms.some(m => m && m.querySelector('use[href="#bm-front-chest"]')), view: s.getAttribute('viewBox') }; });
-  r.ok(th && th.masks >= 1 && th.found && !th.clips && th.soft && th.chest && th.view === '31 8 451 451', 'a thumbnail for an exercise with no picture: the chest painted with soft edges, framed on the upper body', th);
-  const gl = await t.ev(`(() => { const d = document.createElement('div'); d.innerHTML = mapThumb('frog-pump'); return d.querySelector('svg').getAttribute('viewBox'); })()`);
-  r.ok(gl === '31 330 451 451', 'the glutes get a frame of their own, so the whole muscle shows', gl);
+  const th = await p.evaluate(() => { const s = document.querySelector('#libList .ex-row .thumb svg'); if (!s) return null; const cs = [...s.querySelectorAll('[clip-path]')].map(g => document.querySelector(g.getAttribute('clip-path').slice(4, -1))); return { clips: cs.length, found: cs.every(Boolean), lit: s.querySelectorAll('use[href="#bl-front"]').length, chest: cs.some(c => c && c.querySelector('use[href="#bm-front-chest"]')), view: s.getAttribute('viewBox') }; });
+  r.ok(th && th.clips >= 1 && th.found && th.lit === th.clips && th.chest && th.view === '31 8 451 451', 'an exercise’s thumbnail: the chest lit, framed on the upper body', th);
+  const gl = await t.ev(`(() => { const d = document.createElement('div'); d.innerHTML = thumb('frog-pump'); return d.querySelector('svg').getAttribute('viewBox'); })()`);
+  r.ok(gl === await t.ev("CROPS.male.hips"), 'the glutes get a frame of their own, so the whole muscle shows', gl);
 
-  // the details and the workout picture: front and back, the main muscle glowing
-  await t.ev(`exerciseSheet('larsen-press')`); await p.waitForTimeout(700);
-  const dm = await p.evaluate(() => { const w = [...document.querySelectorAll('#sheets .sheet-wrap.in')].pop(); const m = w && w.querySelector('.exd-map'); return m && { svgs: m.querySelectorAll('svg').length, glow: m.querySelectorAll('g[filter="url(#bd-glow)"]').length }; });
+  // an exercise with no movement picture: the details and the workout picture show the body front and back, the main muscle glowing
+  await t.ev(`exerciseSheet('svend-press')`); await p.waitForTimeout(700);
+  const dm = await p.evaluate(() => { const w = [...document.querySelectorAll('#sheets .sheet-wrap.in')].pop(); const m = w && w.querySelector('.exd-map'); return m && { svgs: m.querySelectorAll('svg').length, glow: m.querySelectorAll('g[filter="url(#bd-halo)"]').length }; });
   r.ok(dm && dm.svgs === 2 && dm.glow >= 1, 'an exercise’s details: the body front and back, the main muscle glowing', dm);
   await t.ev('closeAllSheets()'); await p.waitForTimeout(400);
-  await t.ev(`(() => { startEmpty(); A().ex.push(wexFresh('larsen-press')); A().cur = 0; save(); renderWorkout(true); })()`); await p.waitForTimeout(700);
+  await t.ev(`(() => { startEmpty(); A().ex.push(wexFresh('svend-press')); A().cur = 0; save(); renderWorkout(true); })()`); await p.waitForTimeout(700);
   const hero = await p.evaluate(() => [...document.querySelectorAll('#workout .exc-hero.maps .hero-maps svg')].map(s => s.getAttribute('viewBox')));
   r.ok(hero.length === 2 && hero.every(v => v === '31 8 451 451'), 'in a workout, the picture zooms to the part of the body that’s worked, front and back', hero);
 
@@ -59,21 +59,25 @@ const { open, report } = require('./lib');
   // Y2K: the dark render, tinted in its own colours
   await t.click('[data-a="setStyle"][data-v="y2k"]', 600);
   const y = await p.evaluate(() => ({ href: document.querySelector('#bd-front').getAttribute('href'), base: !!document.querySelector('#bd-base'), tinted: !!document.querySelector('.thumb svg use[filter="url(#bd-base)"], .exc-hero svg use[filter="url(#bd-base)"]') }));
-  r.ok(y.href === 'art/body/male-front-dark.webp' && y.base && y.tinted, 'Y2K tints the body in its own colours', y);
+  r.ok(y.href === 'art/body/man-front-dark.webp' && y.base && y.tinted, 'Y2K tints the body in its own colours', y);
   await t.click('[data-a="setStyle"][data-v="clean"]', 600);
 
   // a card carries the body inside it, so the shared picture has it
-  const card = await t.ev(`(async () => { const c = cardCtx('muscles', 'x'), svg = cardFrame(c, cardBody(c, 'front', { chest: 1, frontdelts: .5 }, 40, 80, 280)); const out = await inlineArt(svg); return { masks: (svg.match(/<mask /g) || []).length, inlined: /data-body="1" href="data:image\\/webp;base64,/.test(out), left: /data-body="1" href="art\\//.test(out) }; })()`);
-  r.ok(card.masks >= 2 && card.inlined && !card.left, 'a card carries the body picture inside it, so sharing it as a picture keeps the body', card);
+  const card = await t.ev(`(async () => { const c = cardCtx('muscles', 'x'), svg = cardFrame(c, cardBody(c, 'front', { chest: 1, frontdelts: .5 }, 40, 80, 280)); const out = await inlineArt(svg); return { clips: (svg.match(/<clipPath /g) || []).length, inlined: /data-body="1" href="data:image\\/webp;base64,/.test(out), left: /data-body="1" href="art\\//.test(out) }; })()`);
+  r.ok(card.clips >= 2 && card.inlined && !card.left, 'a card carries the body picture inside it, so sharing it as a picture keeps the body', card);
 
-  // the emblems: nine crests that grow with the rank, list-sized ones without the glow
-  const em = await t.ev(`(() => { const E = i => RK.emblem(i, 'q' + i, ''), body = s => (s.match(/<path d="([^"]+)" fill="[^"]+" stroke="[^"]+" stroke-width="2.6"/) || [])[1]; return { distinct: new Set(RK.TIERS.map((x, i) => body(E(i)))).size, parts: RK.TIERS.map((x, i) => (E(i).match(/<path|<circle|<ellipse/g) || []).length), wings: RK.TIERS.map((x, i) => (E(i).match(/Q/g) || []).length > 20), small: RK.emblem(8, 's', '', true).includes('aura)'), big: RK.emblem(8, 'b', '').includes('aura)') }; })()`);
-  r.ok(em.distinct === 9 && em.parts[8] > em.parts[4] && em.parts[4] > em.parts[0] && !em.wings[3] && em.wings[4] && em.wings[6] && em.wings[7] && !em.small && em.big, 'the emblems: each rank its own crest, more to it the higher it is (wings from Platinum), and no glow at list sizes', em);
+  // the ranks: nine pictures of the 3D ones, big and small, and a movement's two pictures for every exercise that has one
+  const em = await t.ev(`(async () => { const size = u => new Promise(res => { const i = new Image(); i.onload = () => res(i.naturalWidth); i.onerror = () => res(0); i.src = u; });
+    const big = await Promise.all(RK.TIERS.map((x, i) => size(rankImg(i)))), small = await Promise.all(RK.TIERS.map((x, i) => size(rankImg(i, true))));
+    const pics = [...new Set(LIB.flatMap(e => artOf(e.id) || []))], bad = []; for (const u of pics) if (!(await size(u))) bad.push(u);
+    return { big: big.every(w => w >= 300), small: small.every((w, i) => w && w < big[i]), pics: pics.length, bad, drawn: LIB.filter(e => artOf(e.id)).length, all: LIB.length }; })()`);
+  r.ok(em.big && em.small, 'every rank has its picture, and a small one for lists', em);
+  r.ok(em.pics >= 150 && !em.bad.length && em.drawn > em.all * .6, 'exercises show the 3D body doing the movement: every picture is there', em);
 
-  // the rank-up screen: the old emblem, the new one, rings of light, sparks and a sweep of light
+  // the rank-up screen without live 3D: the old rank, the new one, rings of light and sparks
   await t.ev(`rankTakeover([3, 4], getEx('barbell-bench-press'))`); await p.waitForTimeout(200);
-  const fx = await p.evaluate(() => { const f = document.querySelector('#rankfx:not([hidden])'); return f && { old: !!f.querySelector('.rkfx-old .rank-emb'), now: !!f.querySelector('.rkfx-new .rank-emb'), rings: f.querySelectorAll('.rkfx-ring').length, sparks: f.querySelectorAll('.rkfx-sparks i').length, shine: !!f.querySelector('.emb-shine'), text: f.textContent.replace(/\s+/g, ' ') }; });
-  r.ok(fx && fx.old && fx.now && fx.rings === 2 && fx.sparks === 16 && fx.shine && /Rank up/.test(fx.text) && /Platinum/.test(fx.text), 'a rank-up: the old emblem breaks, the new one lands with rings of light, sparks and a shine', fx);
+  const fx = await p.evaluate(() => { const f = document.querySelector('#rankfx:not([hidden])'); return f && { old: !!f.querySelector('.rkfx-old .rank-e img[alt="Gold"]'), now: !!f.querySelector('.rkfx-new .rank-e img[alt="Platinum"]'), rings: f.querySelectorAll('.rkfx-ring').length, sparks: f.querySelectorAll('.rkfx-sparks i').length, text: f.textContent.replace(/\s+/g, ' ') }; });
+  r.ok(fx && fx.old && fx.now && fx.rings === 2 && fx.sparks === 16 && /Rank up/.test(fx.text) && /Platinum/.test(fx.text), 'a rank-up: the old rank breaks, the new one lands with rings of light and sparks', fx);
   await t.ev('rankfxHide()'); await p.waitForTimeout(500);
 
   // the key under the details' map: the main muscle first, each one lights up on the body when tapped

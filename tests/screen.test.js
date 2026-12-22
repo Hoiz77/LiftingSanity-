@@ -63,7 +63,7 @@ const fix = p => p.evaluate(() => ({ on: document.documentElement.classList.cont
     const line = await t.text('#fitInfo');
     r.ok(/screen 393×852/.test(line) && /page 393×793/.test(line) && /Home Screen app/.test(line) && /filled 59/.test(line), 'the bottom of Settings says what the screen check found', line);
     const sw = require('fs').readFileSync(require('path').join(__dirname, '..', 'sw.js'), 'utf8').match(/liftingsanity-v(\d+)/)[1];
-    r.ok(line.startsWith(`v${sw} `), 'the version shown is the offline cache’s version', { line, sw });
+    r.ok(line.startsWith(`v0.${sw} `), 'the version shown is the offline cache’s version', { line, sw });
     pages.push(t);
     await t.ctx.close();
   }
