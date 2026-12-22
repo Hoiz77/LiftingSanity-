@@ -270,7 +270,7 @@
 /* ---------- XP-style sky for the up-next banner ---------- */
 [data-style="y2k"] .upnext-b { background: linear-gradient(180deg, color-mix(in srgb, var(--cobalt) 25%, transparent), transparent 60%), var(--panel); }
 [data-style="y2k"] .upnext.resting .upnext-b { background: radial-gradient(160% 70% at 30% 120%, #3E9A2C 0 38%, transparent 39%), linear-gradient(180deg, #2C6BD8 0%, #77B3F2 60%, #BFE0FF 100%); }
-[data-style="y2k"] .upnext.resting .upnext-b :is(h3, p, .eyebrow, .exn b, .exn small) { color: #05060F; text-shadow: none; }
+[data-style="y2k"] .upnext.resting .upnext-b :is(h3, p, .ds-next b, .eyebrow, .exn b, .exn small) { color: #05060F; text-shadow: none; }
 
 @media (prefers-reduced-motion: reduce) {
   [data-style="y2k"] h1, [data-style="y2k"] #hud .hud-log span { animation: none; }
@@ -286,6 +286,8 @@
 [data-style="y2k"] .prof-h.on { background: var(--magenta); }
 [data-style="y2k"] .prof-pick .prof-hint { color: var(--magenta); font-family: var(--lcd); font-size: calc(15px * var(--fs, 1)); }
 [data-style="y2k"] .upnext { --y2k-pt: 0px; }
+[data-style="y2k"] .day-stage:not(.gold) .pose { height: 168px; }
+[data-style="y2k"] .ds-l li { font-size: calc(13px * var(--fs, 1)); }
 [data-style="y2k"] .split-actions .btn { padding: 0 10px; letter-spacing: .04em; }
 [data-style="y2k"] .set-row.just::before { animation-name: sweepSq; }
 @keyframes sweepSq { 0% { clip-path: inset(0 100% 0 0); opacity: .5; } 55% { clip-path: inset(0); opacity: .35; } 100% { clip-path: inset(0); opacity: 0; } }

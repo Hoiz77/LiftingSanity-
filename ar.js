@@ -1754,6 +1754,7 @@ window.LS_AR = {
 "Set {n}": "المجموعة {n}",
 "Set {n}, left and right. Change type": "المجموعة {n}، يسار ويمين. تغيير النوع",
 "Sets don’t need to go to failure. Stopping 1 to 2 reps short grew muscle as well in trained lifters, with less fatigue.": "لا يلزم أن تصل المجموعات إلى الفشل. التوقف قبله بتكرار أو اثنين نمّى العضلات بالقدر نفسه لدى المتمرّسين، مع إرهاق أقل.",
+"Sets next time": "مجموعات المرة القادمة",
 "Sets of about 5 reps predicted a max best, higher reps less well: why only sets of 1 to 12 reps count.": "تنبّأت المجموعات ذات نحو 5 تكرارات بالحد الأقصى على أفضل وجه، والتكرارات الأعلى بدقة أقل: لهذا لا تُحتسب إلا المجموعات من 1 إلى 12 تكرارًا.",
 "Sets per muscle": "المجموعات لكل عضلة",
 "Sets per muscle a week": "مجموعات كل عضلة أسبوعيًا",

@@ -3167,17 +3167,40 @@ function splitVersionLine(split) {
     ? `<p class="split-ver">${T('Machine version')} · <button class="link" data-a="splitVersion" data-id="${split.id}">${T('Move to free weights')}</button></p>`
     : `<p class="split-ver">${T('Free weights')} · <button class="link" data-a="splitVersion" data-id="${split.id}">${T('Switch to machines')}</button></p>`;
 }
-// what a workout trains, at the top of its card: him from the front and the back with every muscle of the day lit (red: its
-// own exercises, blue: helping), and the ones with the most sets named beside him
-function dayStage(t) {
-  const ms = muscleSets([{ ex: t.ex.map(x => ({ ...x, sets: x.sets.map(s => ({ ...s, done: true })) })) }]).filter(([m]) => m !== 'fullbody');
-  if (!ms.length) return '';
+// him in a pose, any set of muscles lit: one plain picture, and one of the glow of each muscle you can see in it (red, or blue)
+const POSE = { fdb: 'abductors abs adductors biceps calves chest forearms frontdelts obliques quads sidedelts traps triceps', bdb: 'abductors adductors biceps calves forearms glutes hamstrings lats lowerback obliques quads reardelts sidedelts traps triceps upperback', victory: 'abductors abs adductors biceps chest forearms frontdelts hamstrings obliques quads traps triceps' };
+const poseImgs = (k, { main, soft = [], help }) => [[help, 'b'], [soft, 'r', 1], [main, 'r']].flatMap(([ms, c, half]) => ms.filter(m => (' ' + POSE[k] + ' ').includes(` ${m} `)).map(m => [`art/pose/${k}-${m}-${c}.webp`, half]));
+const poseLit = {}; // what each pose was showing, for its stand-in
+const poseFig = (k, lit) => (poseLit[k] = lit, `<span class="pose p-${k}"><img src="art/pose/${k}-0.webp" alt="" decoding="async" data-pose="${k}"><span class="lit">${poseImgs(k, lit).map(([u, half]) => `<img src="${u}" alt=""${half ? ' class="half"' : ''} decoding="async" data-pose="">`).join('')}</span></span>`);
+// the muscles these exercises train: their own (a softer red under six tenths of the most sets), the ones helping, and the sets of each
+function litOf(exs) {
+  const ms = muscleSets([{ ex: exs }]).filter(([m]) => m !== 'fullbody');
+  if (!ms.length) return null;
   const own = new Set(), P = BD[figSex()], onMap = m => P.front[m] || P.back[m];
-  for (const x of t.ex) for (const m of figMuscles(getEx(x.exId)).main) own.add(m);
-  // under six tenths of the most: a softer red
-  const sets = Object.fromEntries(ms), lit = [...own].filter(onMap), low = m => (sets[m] || 0) < ms[0][1] * .6, main = lit.filter(m => !low(m)), soft = lit.filter(low), help = ms.map(m => m[0]).filter(m => !own.has(m) && onMap(m)), top = ms.slice(0, 3), more = ms.length - top.length;
-  return `<div class="day-stage"><div class="ds-l"><small id="ds-t">${T('Sets today')}</small><ul aria-labelledby="ds-t">${top.map(([m, n]) => `<li style="--p:${Math.max(.1, n / ms[0][1]).toFixed(2)}"${own.has(m) ? '' : ' class="help"'}><b>${esc(MUSCLES[m])}</b><span>${trimNum(n, 1)}</span></li>`).join('')}${more > 0 ? `<li class="more">${T('+{n} more', { n: more })}</li>` : ''}</ul></div>
-    <div class="ds-him" aria-hidden="true">${['front', 'back'].map(v => figureOf(v, { main, help, soft }, 'full', true)).join('')}</div></div>`;
+  for (const x of exs) for (const m of figMuscles(getEx(x.exId)).main) own.add(m);
+  const sets = Object.fromEntries(ms), all = [...own].filter(onMap), low = m => (sets[m] || 0) < ms[0][1] * .6;
+  return { ms, own, main: all.filter(m => !low(m)), soft: all.filter(low), help: ms.map(m => m[0]).filter(m => !own.has(m) && onMap(m)) };
+}
+const planned = t => t.ex.map(x => ({ ...x, sets: x.sets.map(s => ({ ...s, done: true })) }));
+const dayFigs = lit => figSex() === 'male' ? ['fdb', 'bdb'].map(k => poseFig(k, lit)).join('') : ['front', 'back'].map(v => `<span class="pose plain">${figureOf(v, lit, 'full', true)}</span>`).join('');
+/* the stage at the top of today's card. Up next: him from the front and the back, flexing, with every muscle of the day lit, beside the
+   ones with the most sets, a light for each set. Done for today: gold, him with the golden barbell, what you trained lit and what you did.
+   A rest day: the same stage by night, with what's next */
+function dayStage(t, st, head, foot, last) {
+  const done = st.state === 'done', ws = done ? mine(state.workouts).filter(w => dayStart(w.start) >= dayStart(Date.now())) : [];
+  const lit = litOf(ws.length ? ws.flatMap(w => w.ex) : planned(t)) || { ms: [], own: new Set(), main: [], soft: [], help: [] };
+  const still = motionOn() ? '' : ' still';
+  const light = `<i class="ds-beam"></i><i class="ds-beam b"></i><i class="ds-floor"></i><span class="ds-dust">${Array.from({ length: 7 }, (_, i) => `<i style="--x:${(i * 37 + 9) % 97}%;--y:${(i * 53 + 18) % 80 + 10}%;--d:${-(i * 1.7).toFixed(1)}s"></i>`).join('')}</span>`;
+  if (done && ws.length) {
+    const vol = sum(ws, workoutVolume), sets = sum(ws, workingSets), prs = sum(ws, w => (w.prs || []).length);
+    const facts = [vol ? [fmtVol(vol), T('lifted')] : null, sets ? [trimNum(sets, 1), T('Working sets')] : null, prs ? [prs, T('New records')] : [fmtDuration(sum(ws, w => Math.max(0, (w.end || w.start) - w.start))), T('Time')]].filter(Boolean);
+    return `<div class="day-stage gold${still}"><div aria-hidden="true">${light}</div><div class="ds-l">${head}<dl>${facts.map(([v, l]) => `<div><dt>${l}</dt><dd>${v}</dd></div>`).join('')}</dl></div>
+      <div class="ds-him" aria-hidden="true">${figSex() === 'male' ? poseFig('victory', lit) : dayFigs(lit)}</div></div>`;
+  }
+  const ms = lit.ms, top = ms.slice(0, 3), more = ms.length - top.length, most = Math.ceil(ms.length ? ms[0][1] : 1), bits = n => Array.from({ length: Math.ceil(n) }, (_, i) => `<i${i + 1 > n ? ' class="half"' : ''}></i>`).join('');
+  return `<div class="day-stage${st.state === 'due' ? '' : ' night'}${still}"><div aria-hidden="true">${light}</div><div class="ds-top">${head}</div>
+    <div class="ds-row"><div class="ds-l"><small id="ds-t">${st.state === 'due' ? T('Sets today') : T('Sets next time')}</small><ul aria-labelledby="ds-t">${top.map(([m, n]) => `<li${lit.own.has(m) ? '' : ' class="help"'}><b>${esc(MUSCLES[m])}</b><span>${trimNum(n, 1)}</span><em style="--n:${most}" aria-hidden="true">${bits(n)}</em></li>`).join('')}</ul>${more > 0 ? `<p>${T('+{n} more', { n: more })}</p>` : ''}${last && st.state === 'due' ? `<p class="ds-last">${T('last done {when}', { when: relDay(last.start) })}</p>` : ''}</div>
+    <div class="ds-him" aria-hidden="true">${dayFigs(lit)}</div></div>${done ? '' : foot}</div>`;
 }
 // today, at the top of Train: the workout that's up next (or a rest day, or done for today) and your last session
 function upNext(split) {
@@ -3186,15 +3209,19 @@ function upNext(split) {
   const t = days[pos] && !isRest(days[pos]) ? days[pos] : null;
   const last = t ? tplLastDone(t.id) : null;
   const est = t ? estMinutes(t) : 0;
-  const head = !t ? '' : st.state === 'rest' ? `<p class="eyebrow good">${icon('moon')}${T('Rest day today')}</p><h3>${T('Recover')}</h3><p class="muted">${TN(t ? t.ex.length : 0, 'Next up: <b>{name}</b> {when} · {n} exercise', 'Next up: <b>{name}</b> {when} · {n} exercises', { name: esc(t ? t.name : ''), when: whenText(st.due) })}</p>`
-    : st.state === 'done' ? `<p class="eyebrow good">${icon('check')}${T('Done for today')}</p><h3>${T('Nice work')}</h3><p class="muted">${st.rests ? TN(st.rests, 'Next up: <b>{name}</b> {when}, after a rest day', 'Next up: <b>{name}</b> {when}, after {n} rest days', { name: esc(t ? t.name : ''), when: whenText(st.due) }) : T('Next up: <b>{name}</b> {when}', { name: esc(t ? t.name : ''), when: whenText(st.due) })}</p>`
-    : `<p class="eyebrow accent">${T('Up next · Day {day} of {n}', { day: pos + 1, n })} · ${T('Session #{n}', { n: nextSession() })}</p><h3>${esc(t.name)}</h3><div class="facts"><span>${icon('dumbbell')}${TN(t.ex.length, '{n} exercise', '{n} exercises')}</span><span>${icon('rows')}${TN(tplWorkingSets(t), '{n} working set', '{n} working sets', { n: trimNum(tplWorkingSets(t), 1) })}</span><span>${icon('clock')}${TN(est, 'about {n} min', 'about {n} min')}</span><span>${icon('calendar')}${last ? T('last done {when}', { when: relDay(last.start) }) : T('not done yet')}</span></div>`;
+  const next = !t || st.state === 'due' ? '' : st.state === 'rest' ? `<p class="ds-next">${TN(t ? t.ex.length : 0, 'Next up: <b>{name}</b> {when} · {n} exercise', 'Next up: <b>{name}</b> {when} · {n} exercises', { name: esc(t ? t.name : ''), when: whenText(st.due) })}</p>`
+    : `<p class="ds-next">${st.rests ? TN(st.rests, 'Next up: <b>{name}</b> {when}, after a rest day', 'Next up: <b>{name}</b> {when}, after {n} rest days', { name: esc(t ? t.name : ''), when: whenText(st.due) }) : T('Next up: <b>{name}</b> {when}', { name: esc(t ? t.name : ''), when: whenText(st.due) })}</p>`;
+  const head = !t ? '' : st.state === 'rest' ? `<p class="eyebrow">${icon('moon')}${T('Rest day today')}</p><h3>${T('Recover')}</h3>`
+    : st.state === 'done' ? `<p class="eyebrow">${icon('check')}${T('Done for today')}</p><h3>${T('Nice work')}</h3>`
+    : `<p class="eyebrow accent">${T('Up next · Day {day} of {n}', { day: pos + 1, n })} · ${T('Session #{n}', { n: nextSession() })}</p><h3>${esc(t.name)}</h3>`;
+  // what it comes to; on a rest day or once you're done, what's next
+  const foot = !t ? '' : next || `<div class="facts"><span>${icon('dumbbell')}${TN(t.ex.length, '{n} exercise', '{n} exercises')}</span><span>${icon('rows')}${TN(tplWorkingSets(t), '{n} set', '{n} sets', { n: trimNum(tplWorkingSets(t), 1) })}</span><span>${icon('clock')}${TN(est, 'about {n} min', 'about {n} min')}</span></div>`;
   // today's workout starts from the top of its card, above the list of what's in it (no scrolling to begin); on a
   // rest day or once it's done, training anyway stays under the list
   const startBtn = !t ? '' : `<button class="btn ${st.state === 'due' ? 'primary' : ''} big" data-a="startDay" data-split="${split.id}" data-day="${pos}">${icon('play')}${st.state === 'due' ? T('Start {name}', { name: esc(t.name) }) : T('Train anyway: start {name}', { name: esc(t.name) })}</button>`;
   return !t ? '' : `<section class="upnext ${st.state === 'due' ? '' : 'resting'}">
-      ${dayStage(t)}
-      <div class="upnext-b">${head}
+      ${dayStage(t, st, head, foot, last)}
+      <div class="upnext-b">${st.state === 'done' ? foot : ''}
       ${st.state === 'due' ? startBtn + repeatLastCard(true) : ''}
       <ol class="ex-preview">${(ui.nextOpen ? t.ex : t.ex.slice(0, 5)).map(x => `<li><span>${thumb(x.exId, 'md')}<span class="exn"><b>${esc(getEx(x.exId).name)}</b><small>${esc(scheme(x.sets))}</small></span></span></li>`).join('')}</ol>
       ${t.ex.length > 5 ? `<button class="btn sm more-ex" data-a="nextOpen">${ui.nextOpen ? T('Show less') : T('Show all {n} exercises', { n: t.ex.length })}${icon(ui.nextOpen ? 'up' : 'down')}</button>` : ''}
@@ -8301,6 +8328,11 @@ document.addEventListener('scroll', () => {
 document.addEventListener('error', ev => {
   const img = ev.target;
   if (!(img instanceof HTMLImageElement)) return;
+  if (img.dataset.pose !== undefined) { // no signal yet: the plain body, or without this muscle's glow
+    const p = img.closest('.pose'), k = img.dataset.pose;
+    if (!k || !p) { img.remove(); return; }
+    p.className = 'pose plain'; p.innerHTML = figureOf(k === 'bdb' ? 'back' : 'front', poseLit[k] || { main: [], help: [] }, 'full', true); return;
+  }
   if (img.dataset.drawing) { artFailed.add('d:' + img.dataset.drawing); const f = img.closest('figure'); if (f) f.remove(); return; }
   if (!img.dataset.art) return;
   const exId = img.dataset.art, box = img.closest('.thumb, .mv-pic, .exc-hero');
@@ -8314,6 +8346,8 @@ function warmArt() {
   const sp = state.splits.find(s => s.id === state.activeSplit);
   if (!sp || !navigator.onLine) return;
   const ids = new Set(sp.days.filter(d => !isRest(d)).flatMap(d => (tplById(d) || { ex: [] }).ex.map(x => x.exId)));
+  const poses = figSex() !== 'male' ? [] : sp.days.filter(d => !isRest(d)).map(d => tplById(d)).filter(Boolean).flatMap(t => { const lit = litOf(planned(t)); return lit ? Object.keys(POSE).flatMap(k => poseImgs(k, lit).map(p => p[0])) : []; });
+  for (const u of new Set(poses)) { const im = new Image(); im.decoding = 'async'; im.src = u; }
   for (const id of ids) for (const u of artOf(id) || []) { const im = new Image(); im.decoding = 'async'; im.src = u; }
 }
 document.addEventListener('click', ev => {

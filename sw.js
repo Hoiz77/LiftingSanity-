@@ -9,7 +9,7 @@ const SHELL = ['./', 'index.html', 'i18n.js', 'ar.js', 'ar-names.js', 'app.js', 
 // the body in the muscle pictures, the end of a workout and the ranks: kept with the illustrations, fetched once and then only when missing. A picture or model
 // in art/ that changes gets a new file name, as a saved one is never asked for again
 const BODY = ['man', 'female'].flatMap(s => ['front', 'back'].flatMap(v => ['dark', 'light', 'lit'].map(m => `art/body/${s}-${v}-${m}.webp`)))
-  .concat('art/body/gold.webp', 'art/body/bar.webp', Array.from({ length: 9 }, (_, i) => [`art/rank/${i}.webp`, `art/rank/${i}s.webp`]).flat());
+  .concat('art/body/gold.webp', 'art/body/bar.webp', 'art/pose/fdb-0.webp', 'art/pose/bdb-0.webp', 'art/pose/victory-0.webp', Array.from({ length: 9 }, (_, i) => [`art/rank/${i}.webp`, `art/rank/${i}s.webp`]).flat());
 
 self.addEventListener('install', e => {
   // straight from the server, not the browser's own cache: a new version must never be saved with old files mixed in
