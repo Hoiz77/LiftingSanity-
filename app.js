@@ -610,7 +610,7 @@ function b3Tired(kind) {
 // let go of it (a setting changed, or the phone took the graphics away); it's made again when it's next wanted
 function b3Drop() {
   const { E, cv, at } = B3;
-  if (at) at.classList.remove('live');
+  if (at) at.classList.remove('live', 'solo');
   B3.E = B3.cv = B3.at = null; B3.now = ''; B3.want = '';
   if (E) { E.stop(); const gl = cv.getContext('webgl2'), x = gl && !gl.isContextLost() && gl.getExtension('WEBGL_lose_context'); cv.remove(); if (x) x.loseContext(); }
 }
@@ -649,7 +649,7 @@ function b3Scan() {
 const b3Key = h => `${h.dataset.b3}|${h.dataset.ex || ''}`;
 function b3Mount(h) {
   const E = B3.E, was = B3.at, key = b3Key(h), same = key === B3.now, stage = h.querySelector('.b3-stage') || h;
-  if (was && was !== h) { was.classList.remove('live', 'now'); for (const b of was.querySelectorAll('[data-mv]')) mvStart(b); }
+  if (was && was !== h) { was.classList.remove('live', 'now', 'solo'); for (const b of was.querySelectorAll('[data-mv]')) mvStart(b); }
   B3.at = h; B3.now = key;
   stage.append(B3.cv);
   B3.cv.setAttribute('aria-label', h.dataset.b3 === 'me' ? T('Your body in 3D. Drag to turn.') : h.dataset.b3 === 'fin' ? T('The muscles you trained, in 3D. Tap for the next pose, drag to turn.') : T('{name} in 3D. Drag to turn.', { name: getEx(h.dataset.ex).name }));
@@ -660,6 +660,13 @@ function b3Mount(h) {
   h.classList.add('live');
   for (const b of h.querySelectorAll('[data-mv]')) mvStop(b);
   b3Ctl();
+  b3Solo(h, same);
+}
+// once he's faded in, the still pictures under him aren't drawn at all. Fading them out isn't enough: an iPhone can go on showing
+// a picture inside something faded, and there were two of him
+function b3Solo(h, now) {
+  const on = () => { if (B3.at === h && h.classList.contains('live')) h.classList.add('solo'); };
+  if (now) on(); else setTimeout(on, 380);
 }
 const b3Cols = () => { const L = figLook(); return { hit: L.hit, hit2: L.hit2 }; };
 function b3Show(h) {
@@ -943,7 +950,7 @@ function pickPhoto(exId) {
 
 const KEY = 'liftingsanity:data:v1';
 // shown at the bottom of Settings; goes up with the offline cache in sw.js (a test checks they match)
-const APP_VERSION = 70;
+const APP_VERSION = 71;
 const verName = v => 'v0.' + v; // 70 is version 0.70
 let state;
 let storageOK = true;
@@ -7758,7 +7765,7 @@ function newsSheet(all) {
     label: T('What’s new'),
     render: () => `${sheetHead(T('What’s new'))}
       <div class="sheet-body pad">${list.map((c, i) => `<section class="news-v">
-        <p class="news-vh"><span>${i === 0 && c.v === APP_VERSION ? T('In this update') : T('Earlier')}</span><i>${verName(c.v)}</i></p>
+        <p class="news-vh"><span>${i === 0 && (c.v === APP_VERSION || c.v > since) ? T('In this update') : T('Earlier')}</span><i>${verName(c.v)}</i></p>
         ${c.items.map(([ic, h, txt]) => `<div class="news-item"><span class="news-ic">${icon(ic)}</span><div><b>${T(h)}</b><p>${T(txt)}</p></div></div>`).join('')}</section>`).join('')}
         <button class="btn primary wide news-ok" data-a="sheetClose">${T('Got it')}</button></div>`
   });
@@ -7767,6 +7774,7 @@ function newsSheet(all) {
 function maybeNews() {
   if (firstRun || saveBlocked) { markSeen(); return; }
   if (seenVersion() >= APP_VERSION || state.active || sheets.length) return;
+  if (CHANGELOG[0].v <= seenVersion()) { markSeen(); return; } // a small fix has no notes: nothing pops up for it
   newsSheet(false);
 }
 function exportData() {

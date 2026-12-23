@@ -11,8 +11,12 @@ const { open, report } = require('./lib');
   await t.ev(`exerciseSheet('barbell-bench-press')`);
   r.ok(await until(`!!document.querySelector('.sheet-wrap.in .b3.live, .sheet-wrap.in [data-b3].live')`, 25000), 'an exercise’s details: the model loads and takes the picture’s place', await t.ev('B3.st'));
   r.ok(await t.ev(`!!B3.E && B3.E.mo.name === 'bench'`), 'doing that exercise', await t.ev('B3.E && B3.E.mo.name'));
+  // an iPhone goes on showing a picture whose wrapper has only been faded out: here every fade is ignored, and there must still be one of him
+  const drawn = `[...B3.at.querySelectorAll('.b3-stage > svg, .mv-pic, .mv-pic img, .hero-pic img, .hero-maps svg')].filter(e => e.checkVisibility({ visibilityProperty: true })).length`;
+  await p.addStyleTag({ content: '.mv-pic, .hero-pic, .hero-maps, .b3-stage > svg { opacity: 1 !important; }' });
+  r.ok(await until(`B3.at && B3.at.classList.contains('live') && ${drawn} === 0`, 4000), 'and the still picture under him isn’t drawn at all', await t.ev(`B3.at && ${drawn}`));
   r.ok(await until(`B3.st === 'fail'`, 30000), 'too slow to be any use: it lets go by itself', await t.ev('B3.st'));
-  const after = await t.ev(`({ cv: document.querySelectorAll('canvas.b3-cv').length, pic: !!document.querySelector('.sheet-wrap.in [data-b3] .b3-stage img, .sheet-wrap.in [data-b3] .b3-stage svg'), on: state.settings.live3d !== false, n: localStorage.getItem(B3_SLOW) })`);
+  const after = await t.ev(`({ cv: document.querySelectorAll('canvas.b3-cv').length, pic: [...document.querySelectorAll('.sheet-wrap.in [data-b3="mv"] .mv-pic img')].some(i => i.checkVisibility({ visibilityProperty: true })), on: state.settings.live3d !== false, n: localStorage.getItem(B3_SLOW) })`);
   r.ok(!after.cv && after.pic && after.on && after.n === '1', 'and the pictures are back, for this visit only', after);
   await t.ev(`b3Tired('body')`); await p.waitForTimeout(400);
   r.ok((await t.state()).settings.live3d === false && /slow on this phone/.test(await t.text('#toast') || ''), 'a second time, it’s switched off and says so', await t.text('#toast'));

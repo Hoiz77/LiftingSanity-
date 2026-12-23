@@ -8,9 +8,9 @@ const { open, report } = require('./lib');
   // someone updating from the version before
   let t = await open({ news: true });
   await t.p.waitForTimeout(1200);
-  const v = await t.ev('APP_VERSION'), before = await t.ev('CHANGELOG[1].v'), txt = await sheet(t.p);
+  const v = await t.ev('CHANGELOG[0].v'), app = await t.ev('APP_VERSION'), before = await t.ev('CHANGELOG[1].v'), txt = await sheet(t.p);
   r.ok(txt && /In this update/.test(txt) && txt.includes(`v0.${v}`) && !txt.includes('v0.37') && !txt.includes('v0.36'), 'after an update, a note says what’s new in it and in any update missed since (nothing older)', txt && txt.slice(0, 160));
-  r.ok(await t.p.evaluate(() => document.querySelectorAll('#sheets .news-sheet .news-item').length) >= 2 && await seen(t.p) === String(v), 'a few short items, each with an icon, and it counts as seen');
+  r.ok(await t.p.evaluate(() => document.querySelectorAll('#sheets .news-sheet .news-item').length) >= 2 && await seen(t.p) === String(app), 'a few short items, each with an icon, and it counts as seen');
   await t.click('#sheets .news-sheet [data-a="sheetClose"].news-ok', 600);
   r.ok(!(await sheet(t.p)), '“Got it” puts it away');
   await t.p.reload(); await t.p.waitForFunction(() => window.LiftingSanity); await t.p.waitForTimeout(1300);
@@ -29,9 +29,15 @@ const { open, report } = require('./lib');
   await t.p.reload(); await t.p.waitForFunction(() => window.LiftingSanity); await t.p.waitForTimeout(1300);
   r.ok(!(await sheet(t.p)) && await seen(t.p) === null, 'with a workout open, it waits (nothing covers the workout)', { sheet: await sheet(t.p), seen: await seen(t.p), active: await t.ev('!!state.active') });
   await t.ctx.close();
+  // a small fix, with no notes of its own: nothing pops up, and it counts as seen
+  t = await open({ news: true });
+  await t.p.waitForTimeout(1200); await t.ev('closeAllSheets()');
+  await t.ev(`localStorage.setItem(NEWS_KEY, String(CHANGELOG[0].v)); maybeNews()`); await t.p.waitForTimeout(500);
+  r.ok(!(await sheet(t.p)) && await seen(t.p) === String(app), 'a small fix without notes doesn’t open an empty one', await seen(t.p));
+  await t.ctx.close();
   // a first launch: the welcome, not the news
   t = await open({ fresh: true });
   await t.p.waitForTimeout(1300);
-  r.ok(!(await sheet(t.p)) && await seen(t.p) === String(v), 'a first launch has nothing to catch up on: no note');
+  r.ok(!(await sheet(t.p)) && await seen(t.p) === String(app), 'a first launch has nothing to catch up on: no note');
   await r.done(t);
 })();
