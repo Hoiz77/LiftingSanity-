@@ -287,6 +287,14 @@
 [data-style="y2k"] .prof-pick .prof-hint { color: var(--magenta); font-family: var(--lcd); font-size: calc(15px * var(--fs, 1)); }
 [data-style="y2k"] .upnext { --y2k-pt: 0px; }
 [data-style="y2k"] .day-stage:not(.gold) .pose { height: 168px; }
+/* on a phone the window bars take room of their own: what's inside them is a little smaller, so Start stays on the screen */
+@media (max-width: 520px) {
+  [data-style="y2k"] .week { row-gap: 8px; }
+  [data-style="y2k"] .week .barbell { max-width: 260px; }
+  [data-style="y2k"] .upnext h3 { font-size: calc(34px * var(--fs, 1)); }
+  [data-style="y2k"] .day-stage:not(.gold) .pose { height: 128px; }
+  [data-style="y2k"] .day-stage:not(.gold) .ds-l p { display: none; }
+}
 [data-style="y2k"] .ds-l li { font-size: calc(13px * var(--fs, 1)); }
 [data-style="y2k"] .split-actions .btn { padding: 0 10px; letter-spacing: .04em; }
 [data-style="y2k"] .set-row.just::before { animation-name: sweepSq; }

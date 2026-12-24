@@ -1,7 +1,7 @@
 // the parts that make it yours: a greeting and a line from your own training, the week as a barbell that loads up, how
 // each workout felt, and your story on Progress; and what they stand on: repeating a session moves the split on,
 // samples never count as yours, and what's next is always the thing in front of you
-const { open, report } = require('./lib');
+const { open, report, ENGINE } = require('./lib');
 (async () => {
   const r = report('Yours: the greeting, the week’s barbell, how it felt, your story');
   const at = h => new Date(2026, 4, 13, h, 0).getTime();   // a Wednesday
@@ -74,7 +74,24 @@ const { open, report } = require('./lib');
   /* ---------- today first ---------- */
   await log(t, [6, 4, 2]);
   const order = await p.evaluate(() => { const y = s => { const e = document.querySelector('#view ' + s); return e ? Math.round(e.getBoundingClientRect().top + scrollY) : null; }; return { week: y('.week'), start: y('[data-a="startDay"]'), last: y('.repeat-last'), split: y('.split'), plans: y('.plans-row') }; });
-  r.ok(order.week < order.start && order.start < order.last && order.last < order.split && order.split < order.plans && order.start < 720, 'Train goes: the week, today’s workout, your last session, your split, other plans', order);
+  r.ok(order.week < order.start && order.start < order.last && order.last < order.split && order.split < order.plans, 'Train goes: the week, today’s workout, your last session, your split, other plans', order);
+  // on iPhones, with the room the notch and the home bar take: all of Start is above the tabs before any scrolling
+  if (ENGINE === 'chromium') {
+    const cdp = await t.ctx.newCDPSession(p), at = p.viewportSize(), seen = {};
+    await t.ev(`state.settings.name = ''; save(); render()`);
+    for (const style of ['clean', 'y2k']) {
+      await t.ev(`state.settings.style = '${style}'; save(); applyTheme(); render()`); await p.waitForTimeout(400);
+      for (const [w, h, top, bottom] of style === 'clean' ? [[393, 852, 59, 34], [390, 844, 47, 34], [402, 874, 62, 34], [375, 812, 50, 34], [430, 932, 59, 34]] : [[393, 852, 59, 34], [430, 932, 59, 34]]) {
+        await p.setViewportSize({ width: w, height: h });
+        await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, topMax: top, bottom, bottomMax: bottom } });
+        await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(150);
+        seen[`${style} ${w}×${h}`] = await p.evaluate(() => Math.round(document.querySelector('#tabs').getBoundingClientRect().top - document.querySelector('#view [data-a="startDay"]').getBoundingClientRect().bottom));
+      }
+    }
+    r.ok(Object.values(seen).every(n => n >= 0), 'on an iPhone, notch and home bar included, the whole Start button is on the screen without scrolling', seen);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: {} }); await p.setViewportSize(at);
+    await t.ev(`state.settings.style = 'clean'; save(); applyTheme(); render()`); await p.waitForTimeout(300);
+  }
   r.ok(!(await p.evaluate(() => document.querySelector('.prog'))), 'the ready-made plans are folded away while you have a split');
   await t.click('.plans-row', 700);
   r.ok(await p.evaluate(() => document.querySelectorAll('.prog').length > 5), 'one tap opens them');

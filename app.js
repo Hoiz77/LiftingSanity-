@@ -950,7 +950,7 @@ function pickPhoto(exId) {
 
 const KEY = 'liftingsanity:data:v1';
 // shown at the bottom of Settings; goes up with the offline cache in sw.js (a test checks they match)
-const APP_VERSION = 71;
+const APP_VERSION = 72;
 const verName = v => 'v0.' + v; // 70 is version 0.70
 let state;
 let storageOK = true;
@@ -3193,7 +3193,7 @@ const dayFigs = lit => figSex() === 'male' ? ['fdb', 'bdb'].map(k => poseFig(k, 
 /* the stage at the top of today's card. Up next: him from the front and the back, flexing, with every muscle of the day lit, beside the
    ones with the most sets, a light for each set. Done for today: gold, him with the golden barbell, what you trained lit and what you did.
    A rest day: the same stage by night, with what's next */
-function dayStage(t, st, head, foot, last) {
+function dayStage(t, st, head, foot) {
   const done = st.state === 'done', ws = done ? mine(state.workouts).filter(w => dayStart(w.start) >= dayStart(Date.now())) : [];
   const lit = litOf(ws.length ? ws.flatMap(w => w.ex) : planned(t)) || { ms: [], own: new Set(), main: [], soft: [], help: [] };
   const still = motionOn() ? '' : ' still';
@@ -3206,7 +3206,7 @@ function dayStage(t, st, head, foot, last) {
   }
   const ms = lit.ms, top = ms.slice(0, 3), more = ms.length - top.length, most = Math.ceil(ms.length ? ms[0][1] : 1), bits = n => Array.from({ length: Math.ceil(n) }, (_, i) => `<i${i + 1 > n ? ' class="half"' : ''}></i>`).join('');
   return `<div class="day-stage${st.state === 'due' ? '' : ' night'}${still}"><div aria-hidden="true">${light}</div><div class="ds-top">${head}</div>
-    <div class="ds-row"><div class="ds-l"><small id="ds-t">${st.state === 'due' ? T('Sets today') : T('Sets next time')}</small><ul aria-labelledby="ds-t">${top.map(([m, n]) => `<li${lit.own.has(m) ? '' : ' class="help"'}><b>${esc(MUSCLES[m])}</b><span>${trimNum(n, 1)}</span><em style="--n:${most}" aria-hidden="true">${bits(n)}</em></li>`).join('')}</ul>${more > 0 ? `<p>${T('+{n} more', { n: more })}</p>` : ''}${last && st.state === 'due' ? `<p class="ds-last">${T('last done {when}', { when: relDay(last.start) })}</p>` : ''}</div>
+    <div class="ds-row"><div class="ds-l"><small id="ds-t">${st.state === 'due' ? T('Sets today') : T('Sets next time')}</small><ul aria-labelledby="ds-t">${top.map(([m, n]) => `<li${lit.own.has(m) ? '' : ' class="help"'}><b>${esc(MUSCLES[m])}</b><span>${trimNum(n, 1)}</span><em style="--n:${most}" aria-hidden="true">${bits(n)}</em></li>`).join('')}</ul>${more > 0 ? `<p>${T('+{n} more', { n: more })}</p>` : ''}</div>
     <div class="ds-him" aria-hidden="true">${dayFigs(lit)}</div></div>${done ? '' : foot}</div>`;
 }
 // today, at the top of Train: the workout that's up next (or a rest day, or done for today) and your last session
@@ -3222,14 +3222,14 @@ function upNext(split) {
     : st.state === 'done' ? `<p class="eyebrow">${icon('check')}${T('Done for today')}</p><h3>${T('Nice work')}</h3>`
     : `<p class="eyebrow accent">${T('Up next · Day {day} of {n}', { day: pos + 1, n })} · ${T('Session #{n}', { n: nextSession() })}</p><h3>${esc(t.name)}</h3>`;
   // what it comes to; on a rest day or once you're done, what's next
-  const foot = !t ? '' : next || `<div class="facts"><span>${icon('dumbbell')}${TN(t.ex.length, '{n} exercise', '{n} exercises')}</span><span>${icon('rows')}${TN(tplWorkingSets(t), '{n} set', '{n} sets', { n: trimNum(tplWorkingSets(t), 1) })}</span><span>${icon('clock')}${TN(est, 'about {n} min', 'about {n} min')}</span></div>`;
+  const foot = !t ? '' : next || `<div class="facts"><span>${icon('dumbbell')}${TN(t.ex.length, '{n} exercise', '{n} exercises')}</span><span>${icon('rows')}${TN(tplWorkingSets(t), '{n} set', '{n} sets', { n: trimNum(tplWorkingSets(t), 1) })}</span><span>${icon('clock')}${TN(est, 'about {n} min', 'about {n} min')}</span>${last && last !== lastOwn() ? `<span>${icon('calendar')}${T('last done {when}', { when: relDay(last.start) })}</span>` : ''}</div>`;
   // today's workout starts from the top of its card, above the list of what's in it (no scrolling to begin); on a
   // rest day or once it's done, training anyway stays under the list
   const startBtn = !t ? '' : `<button class="btn ${st.state === 'due' ? 'primary' : ''} big" data-a="startDay" data-split="${split.id}" data-day="${pos}">${icon('play')}${st.state === 'due' ? T('Start {name}', { name: esc(t.name) }) : T('Train anyway: start {name}', { name: esc(t.name) })}</button>`;
   return !t ? '' : `<section class="upnext ${st.state === 'due' ? '' : 'resting'}">
-      ${dayStage(t, st, head, foot, last)}
+      ${dayStage(t, st, head, st.state === 'due' ? '' : foot)}
       <div class="upnext-b">${st.state === 'done' ? foot : ''}
-      ${st.state === 'due' ? startBtn + repeatLastCard(true) : ''}
+      ${st.state === 'due' ? startBtn + foot + repeatLastCard(true) : ''}
       <ol class="ex-preview">${(ui.nextOpen ? t.ex : t.ex.slice(0, 5)).map(x => `<li><span>${thumb(x.exId, 'md')}<span class="exn"><b>${esc(getEx(x.exId).name)}</b><small>${esc(scheme(x.sets))}</small></span></span></li>`).join('')}</ol>
       ${t.ex.length > 5 ? `<button class="btn sm more-ex" data-a="nextOpen">${ui.nextOpen ? T('Show less') : T('Show all {n} exercises', { n: t.ex.length })}${icon(ui.nextOpen ? 'up' : 'down')}</button>` : ''}
       ${st.state === 'due' ? '' : startBtn + repeatLastCard(true)}

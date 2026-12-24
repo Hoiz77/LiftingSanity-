@@ -508,8 +508,6 @@ body.has-mini #view { padding-bottom: calc(var(--tabbar) + 120px + env(safe-area
 .ds-l li.help em i { background: linear-gradient(180deg, #7E9AFF, #3350F0); box-shadow: 0 0 8px rgba(70, 100, 255, .55); }
 .ds-l li em i.half { opacity: .45; box-shadow: none; }
 .ds-l p { margin: 9px 0 0; color: var(--stage-ink); font: 500 calc(12.5px * var(--fs, 1))/1.3 var(--ui); }
-.ds-l .ds-last { margin-top: 3px; }
-.ds-last::first-letter { text-transform: uppercase; }
 .ds-him { flex: none; display: flex; direction: ltr; }
 .pose { position: relative; display: block; height: 186px; aspect-ratio: 360 / 666; }
 .pose + .pose { margin-left: 2px; }
@@ -519,8 +517,8 @@ body.has-mini #view { padding-bottom: calc(var(--tabbar) + 120px + env(safe-area
 .pose.plain { width: auto; aspect-ratio: auto; }
 .pose.plain svg { height: 100%; width: auto; overflow: visible; }
 @keyframes dsLit { from { opacity: .84; } to { opacity: 1; } }
-.day-stage .facts { position: relative; margin-top: 8px; gap: 4px 13px; font-size: calc(13.5px * var(--fs, 1)); }
-.day-stage .facts span { gap: 5px; }
+.upnext .facts { justify-content: center; gap: 4px 13px; font-size: calc(13.5px * var(--fs, 1)); }
+.upnext .facts span { gap: 5px; }
 .ds-next { margin: 8px 0 0; color: var(--ink-2); font-size: calc(15px * var(--fs, 1)); }
 .ds-next b { color: var(--ink); }
 /* done for today: him with the golden barbell, big, beside what you did */
@@ -1180,6 +1178,21 @@ body.wo-open.wo-moving #view, body.wo-open.wo-moving #tabs { visibility: visible
   .hist-top .stack { display: none; }
   .tiles.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .story-body svg { height: 104px !important; }
+}
+/* today: he stands right above Start, so the light on the floor does too */
+.day-stage:not(.gold, .night) .ds-floor { bottom: -10px; }
+/* on a phone, Start is on the screen as the app opens, above the tabs: with the notch and the home bar there's less room than it looks */
+@media (max-width: 520px) {
+  .page-h.hello { margin-bottom: 12px; }
+  .week { margin-bottom: 14px; }
+  .day-stage:not(.gold) { padding: 14px 18px 8px; }
+  .day-stage:not(.gold) .pose { height: 172px; }
+}
+@media (max-width: 520px) and (max-height: 830px) {
+  .week .barbell { max-width: 270px; }
+  .week { row-gap: 8px; }
+  .day-stage:not(.gold) .pose { height: 148px; }
+  .day-stage:not(.gold) .ds-l p { display: none; }
 }
 @media (max-width: 520px) and (max-height: 700px) { .day-stage:not(.gold) .ds-row { display: none; } .hello .voice { font-size: calc(15px * var(--fs, 1)); } }
 .block-card { margin-top: 14px; padding: 18px; display: grid; gap: 12px; margin-bottom: 4px; }

@@ -24,5 +24,13 @@ const { open, report } = require('./lib');
   await t.ev(`[...document.querySelectorAll('[data-a="setLive"]')].find(b => b.dataset.v === 'on').click()`); await p.waitForTimeout(300);
   r.ok(await t.ev(`state.settings.live3d === true && b3Can() && localStorage.getItem(B3_SLOW) === null`), 'Settings turns it back on, counting from zero');
   await t.ev(`(() => { state.settings.live3d = false; save(); b3Drop(); r3Drop(); })()`);
-  await r.done(t);
+  // a machine so slow that each picture takes seconds: the whole app waits for it, so it lets go after two, not never
+  const s = await open({ gl: true, settings: { theme: 'dark' } });
+  s.p.setDefaultTimeout(20000);
+  await s.p.evaluate(() => { const raf = requestAnimationFrame.bind(window); let late = 0; window.requestAnimationFrame = f => raf(n => f(n + (late += 2600))); });
+  await s.ev(`exerciseSheet('barbell-bench-press')`);
+  let frozen = ''; for (let i = 0; i < 100 && frozen !== 'fail'; i++) { await s.p.waitForTimeout(200); frozen = await s.ev('B3.st'); }
+  const left = await s.ev(`({ st: B3.st, cv: document.querySelectorAll('canvas.b3-cv').length, slow: localStorage.getItem(B3_SLOW) })`);
+  r.ok(left.st === 'fail' && !left.cv && left.slow === '1', 'pictures that take seconds each: it lets go too, and doesn’t hold the app up', left);
+  await r.done(t, s);
 })();
